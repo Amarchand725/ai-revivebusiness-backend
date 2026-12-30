@@ -11,21 +11,18 @@ class CustomerCredentialEmail extends Mailable
     use Queueable, SerializesModels;
 
     public $user;
-    public $plainPassword;
 
-    public function __construct($user, $plainPassword)
+    public function __construct($user)
     {
         $this->user = $user;
-        $this->plainPassword = $plainPassword;
     }
 
     public function build()
     {
-        return $this->subject('Your Portal Login Credentials')
+        return $this->subject('Your Customer Portal Access')
             ->markdown('emails.user.customer-portal-credentials')
             ->with([
                 'user'      => $this->user,
-                'password'  => $this->plainPassword,
                 'portalUrl' => rtrim(config('system.client_login_portal_base_url'), '/') . '/login',
             ]);
     }

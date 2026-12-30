@@ -193,16 +193,29 @@ class NmiController extends PaymentGatewayController
             // Mail code...
             $company = Company::where('name', config('app.company'))->first();
 
-            if (!empty($model->email)) {
-                // Welcome email
-                Mail::to($model->email)
-                    ->queue(new CustomerWelcomeEmail($model, $company));
-                Log::info("Customer welcome email queued for {$model->email}");
+            // Only send to the customer's real lead email. A generated placeholder
+            // address is used for the local account, but is not a valid recipient.
+            $recipientEmail = trim((string) $lead->email);
+            if ($recipientEmail !== '') {
+                try {
+                    Mail::to($recipientEmail)->queue(new CustomerWelcomeEmail($model, $company));
+                    Log::info('Customer welcome email queued', ['customer_id' => $model->id]);
+                } catch (\Throwable $mailError) {
+                    Log::error('Customer welcome email could not be queued', [
+                        'customer_id' => $model->id,
+                        'error' => $mailError->getMessage(),
+                    ]);
+                }
 
-                // Credentials email
-                Mail::to($model->email)
-                    ->queue(new CustomerCredentialEmail($model, $plainPassword));
-                Log::info("Customer credentials email queued for {$model->email}");
+                try {
+                    Mail::to($recipientEmail)->queue(new CustomerCredentialEmail($model));
+                    Log::info('Customer credentials email queued', ['customer_id' => $model->id]);
+                } catch (\Throwable $mailError) {
+                    Log::error('Customer credentials email could not be queued', [
+                        'customer_id' => $model->id,
+                        'error' => $mailError->getMessage(),
+                    ]);
+                }
             }
         }
 

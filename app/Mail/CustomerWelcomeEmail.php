@@ -32,7 +32,7 @@ class CustomerWelcomeEmail extends Mailable
     public function envelope(): Envelope
     {
         return new Envelope(
-            subject: 'Welcome to ' . config('app.name') . '!',
+            subject: 'Welcome to ' . ($this->company?->name ?: config('app.company', config('app.name'))) . '!',
         );
     }
 

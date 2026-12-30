@@ -18,7 +18,7 @@
                 <tr>
                     <td align="center" bgcolor="#0F4C81" style="padding:35px 20px;">
 
-                        <img src="{{ asset('company-branding/white-logo.png') }}"
+                        <img src="{{ asset('company-branding/logo-white.webp') }}"
                              alt="{{ config('app.name') }}"
                              width="180"
                              style="display:block;border:0;max-width:180px;">
@@ -49,7 +49,9 @@
                         </p>
 
                         <p style="margin:0 0 30px;font-size:16px;color:#4b5563;line-height:28px;">
-                            Please use the credentials below to access your customer portal.
+                            Please use the email address below to access your customer portal.
+                            For security, no password is included in this email. Use the portal’s
+                            “Forgot password” option to set your password securely.
                         </p>
 
                         <!-- Credentials -->
@@ -75,16 +77,6 @@
                                 </td>
                             </tr>
 
-                            <tr>
-                                <td style="padding:15px 20px;border-top:1px solid #e5e7eb;font-weight:bold;color:#374151;">
-                                    Password
-                                </td>
-
-                                <td style="padding:15px 20px;border-top:1px solid #e5e7eb;color:#111827;">
-                                    {{ $password ?? 'N/A' }}
-                                </td>
-                            </tr>
-
                         </table>
 
                         <!-- Security Notice -->
@@ -93,8 +85,8 @@
 
                             <tr>
                                 <td style="padding:18px 20px;font-size:15px;color:#374151;line-height:24px;">
-                                    <strong>Security Tip:</strong><br>
-                                    For your security, we recommend changing your password after your first login.
+                                    <strong>Secure account setup:</strong><br>
+                                    Open the customer portal and select “Forgot password” to receive a secure password-reset link. Never share your password by email.
                                 </td>
                             </tr>
 
