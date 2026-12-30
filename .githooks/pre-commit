@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Enable per clone with:  git config core.hooksPath .githooks
+# Resolve beside this hook so the scan works from any working directory.
+exec "$(dirname "$0")/security-scan.sh" --staged

@@ -1,0 +1,30 @@
+{
+    "openapi": "3.0.0",
+    "info": {
+        "title": "My API Documentation",
+        "description": "API documentation",
+        "version": "1.0.0"
+    },
+    "paths": {
+        "/api/back-offices/users": {
+            "get": {
+                "tags": [
+                    "BackOffice Users"
+                ],
+                "summary": "Get users list",
+                "operationId": "d545a241b66d49075cf9e7e45b04a2f9",
+                "responses": {
+                    "200": {
+                        "description": "Users fetched successfully"
+                    }
+                }
+            }
+        }
+    },
+    "tags": [
+        {
+            "name": "BackOffice Users",
+            "description": "BackOffice Users"
+        }
+    ]
+}
