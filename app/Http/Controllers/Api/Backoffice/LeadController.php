@@ -242,7 +242,10 @@ class LeadController extends Controller
      * Display a listing of assigned users resource.
      */
     public function assignUsers(Lead $lead){
-        $response = $this->repo->showModel($lead, ['statusLogs', 'statusLogs.leadAssignees']);
+        $response = $this->repo->showModel($lead, [
+            'statusLogs.status',
+            'statusLogs.leadAssignees.assignee.roles',
+        ]);
         return successResponse($response, trans('generic.show', ['model' => $this->model]));
     }
 

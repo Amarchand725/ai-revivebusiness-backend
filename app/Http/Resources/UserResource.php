@@ -34,7 +34,7 @@ class UserResource extends JsonResource
             'avatar' => $this->whenLoaded('avatar', fn() => AttachmentResource::make($this->avatar)),
             'status' => $this->whenLoaded('status', fn() => StatusResource::make($this->status)),
             'permissions' => PermissionResource::collection($this->whenLoaded('permissions')),
-            'roles' => $this->roles ? RoleResource::collection($this->roles) : null,
+            'roles' => $this->whenLoaded('roles', fn() => RoleResource::collection($this->roles)),
             'teams' => TeamResource::collection($this->whenLoaded('teams')),
             'applications' => DbaResource::collection($this->whenLoaded('applications')),
             'assigned_numbers' => AssignedNumberResource::collection($this->whenLoaded('assignedNumbers')),

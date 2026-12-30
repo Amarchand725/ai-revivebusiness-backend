@@ -10,6 +10,7 @@ use App\Repositories\Contracts\InvoiceRepositoryContract;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 
 class InvoiceRepository extends BaseRepository implements InvoiceRepositoryContract
 {
@@ -66,27 +67,25 @@ class InvoiceRepository extends BaseRepository implements InvoiceRepositoryContr
             $leadScope = fn($q) => $q->where('author_id', $auth->id);
         } elseif (in_array('Sales Lead', $roles)) {
             // Invoices for leads created by anyone on this user's team(s)
-            $teamMemberIds = $auth->teams()
-                ->with('members')
-                ->get()
-                ->pluck('members')
-                ->flatten()
-                ->pluck('id')
-                ->toArray();
+            // Resolve IDs directly; loading teams and every member model is unnecessary
+            // for a listing scope and increases both queries and response latency.
+            $teamIds = $auth->teams()->pluck('teams.id');
+            $teamMemberIds = DB::table('team_user')
+                ->whereIn('team_id', $teamIds)
+                ->pluck('user_id')
+                ->unique()
+                ->values();
 
             $leadScope = fn($q) => $q->whereIn('author_id', $teamMemberIds);
         } else {
             // Everyone else: leads assigned to the user or to their team members
-            $userIds = $auth->teams()
-                ->with('members')
-                ->get()
-                ->pluck('members')
-                ->flatten()
-                ->pluck('id')
-                ->toArray();
-
-            $userIds[] = $auth->id;
-            $userIds = array_unique($userIds);
+            $teamIds = $auth->teams()->pluck('teams.id');
+            $userIds = DB::table('team_user')
+                ->whereIn('team_id', $teamIds)
+                ->pluck('user_id')
+                ->push($auth->id)
+                ->unique()
+                ->values();
 
             $leadScope = fn($q) => $q->whereHas('assignees', function ($a) use ($userIds) {
                 $a->whereIn('users.id', $userIds);

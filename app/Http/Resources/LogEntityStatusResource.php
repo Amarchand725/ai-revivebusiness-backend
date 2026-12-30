@@ -17,12 +17,13 @@ class LogEntityStatusResource extends JsonResource
         return [
             "description" => $this->description,  
             "created_at" => $this->created_at?->format(DATE_FORMAT),
-            'author' => $this->author ? UserResource::make($this->author) : null,
+            'author' => $this->whenLoaded('author', fn() => $this->author ? UserResource::make($this->author) : null),
             'status' => $this->status ? StatusResource::make($this->status) : null,
-            'lead_assignees' => $this->leadAssignees
-            ? LeadAssigneeResource::collection($this->leadAssignees)
-            : null,
-            'meeting' => $this->meeting ? MeetingResource::make($this->meeting) : null,
+            'lead_assignees' => $this->whenLoaded(
+                'leadAssignees',
+                fn() => LeadAssigneeResource::collection($this->leadAssignees)
+            ),
+            'meeting' => $this->whenLoaded('meeting', fn() => $this->meeting ? MeetingResource::make($this->meeting) : null),
         ];
     }
 }

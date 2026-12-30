@@ -588,7 +588,10 @@ class LeadRepository extends BaseRepository implements LeadRepositoryContract
                     $q->where('users.id', $auth->id);
                 })
                 ->whereHas('lastStatusLog', function($q){
-                    $q->where('status_id', '<>', Status::where('name', 'Declined')->value('id'));
+                    $q->whereNotIn(
+                        'status_id',
+                        Status::query()->select('id')->where('name', 'Declined')
+                    );
                 });
 
             } elseif (in_array('Sales', $roles) || in_array('Lead Gen', $roles)) {
