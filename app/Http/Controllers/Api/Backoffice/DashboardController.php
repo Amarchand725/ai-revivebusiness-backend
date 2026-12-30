@@ -10,7 +10,9 @@ use App\Models\User;
 use App\Models\Status;
 use App\Http\Controllers\Controller;
 use App\Models\Task;
+use App\Http\Requests\DashboardRequest;
 use App\Models\Team;
+use App\Services\DashboardAccessService;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
@@ -19,37 +21,24 @@ use Carbon\Carbon;
 
 class DashboardController extends Controller
 {
-    public function index(Request $request){
-        $auth = auth()->user();
+    public function __construct(protected DashboardAccessService $dashboardAccess) {}
 
-        $statusQuery = Status::where('model', 'Dba');
+    public function index(DashboardRequest $request)
+    {
+        $auth = $request->user();
+        $access = $this->dashboardAccess->for($auth);
 
-        // Admins and `full-access` holders get the all-data dashboard.
-        if ($auth->hasFullAccess()) {
-            $data = $this->adminDashboard($auth, $request);
-        }elseif($auth->hasRole(roles: 'Sales lead')){
-            $data = $this->salesLeadDashboard($auth, $request);
-        }elseif($auth->hasRole(roles: 'Operations User')){
-            $data = $this->operationsUserDashboard($auth, $request);
-        }elseif($auth->hasRole(roles: 'Sales')){
-            $data = $this->salesDashboard($auth, $request);
-        }else {
-            $teams = $auth->teams()->with('members')->get();
-            $userIds = $teams->pluck('members.*.id')->flatten()->toArray();
+        $data = match ($access['type']) {
+            'company' => $this->adminDashboard($auth, $request),
+            'team-sales' => $this->salesLeadDashboard($auth, $request),
+            'personal-sales' => $this->salesLeadDashboard($auth, $request, teamScope: false),
+            'personal-closer' => $this->closerDashboard($auth, $request),
+            default => $this->dbaDashboard($auth, $access['scope']),
+        };
 
-            $userIds[] = $auth->id;
-
-            // ✅ Count DBAs only assigned to visible users
-            $data['status'] = $statusQuery
-                ->withCount([
-                    'dbas as dbas_count' => function ($query) use ($userIds) {
-                        $query->whereHas('users', function ($q) use ($userIds) {
-                            $q->whereIn('users.id', $userIds);
-                        });
-                    }
-                ])
-                ->get();
-        }
+        // The frontend renders this server-authorized type instead of guessing
+        // from role names. Existing metric fields remain at their original keys.
+        $data['dashboard'] = $access;
 
         return successResponse($data, 'Dashboard Summary', 200);
     }
@@ -232,7 +221,7 @@ class DashboardController extends Controller
             [
                 'title' => 'Sales Generated',
                 'sub_title' => 'Sales generated from paid orders',
-                'value' => (float) ($sales[4]['value'] ?? 0),
+                'value' => (float) ($sales['converted_leads'] ?? 0),
             ],
             [
                 'title' => 'Declined Leads',
@@ -422,15 +411,40 @@ class DashboardController extends Controller
             'total_active_users' => $total_active_users,
             'teams' => $teamReport,
             'leads_summary' => $leadSummary,
+            'summary' => [
+                'total_leads' => (int) $leadsPerStatus->sum(),
+                'overdue_leads' => (int) $overdue,
+                'approved' => (int) $leadsPerStatus->get('approved', 0),
+                'on_hold' => (int) $leadsPerStatus->get('on hold', 0),
+                'sales_generated' => (int) ($sales['converted_leads'] ?? 0),
+                'declined' => (int) $leadsPerStatus->get('declined', 0),
+                'not_interested' => (int) $leadsPerStatus->get('not interested', 0),
+                'follow_up' => (int) $leadsPerStatus->get('follow up', 0),
+                'in_process' => (int) $leadsPerStatus->get('in process', 0),
+                'pending' => (int) $leadsPerStatus->get('pending', 0),
+                'new_lead' => (int) $leadsPerStatus->get('new lead', 0),
+            ],
             'sales' => $sales,
             'meetings' => $meetingStats,
+            'meeting_summary' => [
+                'upcoming_meetings' => (int) $meeting_stats->upcoming_meetings,
+                'missed_meetings' => (int) $meeting_stats->missed_meetings,
+                'rescheduled_meetings' => (int) $meeting_stats->rescheduled_meetings,
+                'completed_meetings' => (int) $meeting_stats->completed_meetings,
+            ],
             'dba_counts' => $dba_counts,
+            'status' => [
+                ['name' => 'under-writing', 'dbas_count' => (int) $dbaCounts->under_writing],
+                ['name' => 'pending', 'dbas_count' => (int) $dbaCounts->pending],
+                ['name' => 'sales-pending', 'dbas_count' => (int) $dbaCounts->sales_pending],
+                ['name' => 'complete', 'dbas_count' => (int) $dbaCounts->complete],
+            ],
             'monthlySales' => $monthlySales,
             'taskSummary' => $taskSummary
         ];
     }
 
-    public function salesLeadDashboard($user, $request)
+    public function salesLeadDashboard($user, $request, bool $teamScope = true)
     {
         [$dateFrom, $dateTo] = $this->dateRange($request);
 
@@ -479,22 +493,29 @@ class DashboardController extends Controller
             ],
         ];
 
-        // Get all teams of this Sales Lead
-        $teamIds = $user->teams()->pluck('teams.id')->toArray();
+        // Team leads see sales authored by Sales members of their teams;
+        // personal Sales / Lead Gen users see only their own authored leads.
+        if ($teamScope) {
+            $teamIds = $user->teams()->pluck('teams.id');
 
-        if (empty($teamIds)) {
-            return $emptyResponse;
+            if ($teamIds->isEmpty()) {
+                return $emptyResponse;
+            }
+
+            $leadGenIds = DB::table('team_user as tu')
+                ->join('users as u', 'tu.user_id', '=', 'u.id')
+                ->join('model_has_roles as mhr', function ($join) {
+                    $join->on('u.id', '=', 'mhr.model_id')
+                        ->where('mhr.model_type', $user->getMorphClass());
+                })
+                ->join('roles as r', 'mhr.role_id', '=', 'r.id')
+                ->whereIn('tu.team_id', $teamIds)
+                ->where('r.name', 'Sales')
+                ->distinct()
+                ->pluck('u.id');
+        } else {
+            $leadGenIds = collect([$user->id]);
         }
-
-        // Get all Lead Gen users of the Sales Lead's teams
-        $leadGenIds = DB::table('team_user as tu')
-            ->join('users as u', 'tu.user_id', '=', 'u.id')
-            ->join('model_has_roles as mhr', 'u.id', '=', 'mhr.model_id') // assuming default Laravel Spatie roles table
-            ->join('roles as r', 'mhr.role_id', '=', 'r.id')
-            ->whereIn('tu.team_id', $teamIds) // all teams of the Sales Lead
-            ->where('r.name', 'Sales')
-            ->distinct()
-            ->pluck('u.id');
 
         if ($leadGenIds->isEmpty()) {
             return $emptyResponse;
@@ -524,6 +545,8 @@ class DashboardController extends Controller
                 'title' => $lead->status,
                 'sub_title' => "Leads with {$lead->status} status",
                 'value' => (int) $lead->total,
+                'status' => $lead->status,
+                'total' => (int) $lead->total,
             ];
         })->values()->toArray();
 
@@ -591,361 +614,83 @@ class DashboardController extends Controller
         ];
     }
 
-    public function operationsUserDashboard($user, $request){
-
-        $latestStatuses = $this->latestLeadStatuses();
-
+    protected function closerDashboard(User $user, Request $request): array
+    {
         [$dateFrom, $dateTo] = $this->dateRange($request);
-
-        $teamId = null;
-
-        if(!empty($request->team_id)){
-            $teamId = Team::where("uuid", $request->team_id)->value('id');
-        }
-
-        /*
-        |--------------------------------------------------------------------------
-        | Lead activity base: leads whose latest status was set in the period.
-        | team_user is only joined when filtering by team — joining it always
-        | dropped users without a team and multiplied users in several teams.
-        |--------------------------------------------------------------------------
-        */
 
         $activityQuery = DB::table('entity_relationships as er')
             ->where('er.model_type', 'Lead')
+            ->where('er.user_id', $user->id)
             ->join('leads', 'er.model_id', '=', 'leads.id')
             ->whereNull('leads.deleted_at')
-            ->joinSub($latestStatuses, 'latest_status', function ($join) {
+            ->joinSub($this->latestLeadStatuses(), 'latest_status', function ($join) {
                 $join->on('er.model_id', '=', 'latest_status.model_id');
             })
             ->whereBetween('latest_status.created_at', [$dateFrom, $dateTo])
             ->join('statuses', 'latest_status.status_id', '=', 'statuses.id');
 
-        // Get overdue leads for admin (all authors)
-        $overdue = DB::table('log_entity_statuses as les')
-
-        ->select('les.model_id')
-
-        ->where('les.model_type', 'Lead')
-
-        ->groupBy('les.model_id')
-
-        // first log in date range (lead created in month)
-        ->havingRaw('MIN(les.created_at) BETWEEN ? AND ?', [$dateFrom, $dateTo])
-
-        // only one log exists
-        ->havingRaw('COUNT(*) = 1')
-
-        // older than 14 days
-        ->havingRaw('MIN(les.created_at) <= ?', [Carbon::now()->subDays(14)])
-
-        ->count();
-
-        /*
-        |--------------------------------------------------------------------------
-        | Summary: each lead has exactly one latest status, so counting distinct
-        | leads per status gives exact totals (summing the per-closer rows
-        | counted a lead once per assignee and skipped unlisted statuses).
-        |--------------------------------------------------------------------------
-        */
-
         $leadsPerStatus = (clone $activityQuery)
-            ->when($teamId, function ($query) use ($teamId) {
-                $query->join('team_user as tu', 'er.user_id', '=', 'tu.user_id')
-                    ->where('tu.team_id', $teamId);
-            })
             ->select('statuses.name', DB::raw('COUNT(DISTINCT er.model_id) as total'))
             ->groupBy('statuses.name')
             ->pluck('total', 'name')
             ->mapWithKeys(fn ($total, $name) => [strtolower($name) => (int) $total]);
 
-        $sales = $this->orderSales($dateFrom, $dateTo, teamId: $teamId);
-
-        $leadSummary = [
-            [
-                'title' => 'Total Leads',
-                'total_leads' => $leadsPerStatus->sum(),
-                'sub_title' => ''
-            ],
-            [
-                'title' => 'Total Overdues',
-                'overdue_leads' => $overdue,
-                'sub_title' => ''
-            ],
-            [
-                'title' => 'Total Approved Leads',
-                'approved' => $leadsPerStatus->get('approved', 0),
-                'sub_title' => ''
-            ],
-            [
-                'title' => 'On Hold Leads',
-                'on_hold' => $leadsPerStatus->get('on hold', 0),
-                'sub_title' => ''
-            ],
-            [
-                'title' => 'Sales Generated (Paid Orders)',
-                'sales_generated' => $sales[4]['value'] ?? 0,
-                'sub_title' => ''
-            ],
-            [
-                'title' => 'Declined Leads',
-                'declined' => $leadsPerStatus->get('declined', 0),
-                'sub_title' => ''
-            ],
-            [
-                'title' => 'Not Intrested Leads',
-                'not_interested' => $leadsPerStatus->get('not interested', 0),
-                'sub_title' => ''
-            ],
-            [
-                'title' => 'Follow up Leads',
-                'follow_up' => $leadsPerStatus->get('follow up', 0),
-                'sub_title' => ''
-            ],
-            [
-                'title' => 'In process Leads',
-                'in_process' => $leadsPerStatus->get('in process', 0),
-                'sub_title' => ''
-            ],
-            [
-                'title' => 'Pending Leads',
-                'pending' => $leadsPerStatus->get('pending', 0),
-                'sub_title' => ''
-            ],
-        ];
-
-        $today = now()->toDateString();
-
-        $counts = Task::query()
-            ->leftJoin('statuses as s', 'tasks.status_id', '=', 's.id')
-            ->selectRaw("
-                COUNT(tasks.id) as total_tasks,
-
-                SUM(CASE WHEN s.name = 'pending' THEN 1 ELSE 0 END) as pending_count,
-                SUM(CASE WHEN s.name = 'in_progress' THEN 1 ELSE 0 END) as in_progress_count,
-                SUM(CASE WHEN s.name = 'completed' THEN 1 ELSE 0 END) as completed_count,
-                SUM(CASE WHEN s.name = 'cancelled' THEN 1 ELSE 0 END) as cancelled_count,
-                SUM(CASE WHEN s.name = 'closed' THEN 1 ELSE 0 END) as closed_count,
-
-                SUM(CASE WHEN DATE(tasks.deadline) = ? THEN 1 ELSE 0 END) as today_deadline_count
-            ", [$today])
-            ->first();
-
-        $taskSummary = [
-            [
-                'title' => 'Pending Tasks',
-                'sub_title' => 'Tasks awaiting action',
-                'value' => (int) $counts->pending_count,
-            ],
-            [
-                'title' => 'Completed Tasks',
-                'sub_title' => 'Tasks successfully completed',
-                'value' => (int) $counts->completed_count,
-            ],
-            [
-                'title' => 'In Progress',
-                'sub_title' => 'Tasks currently being worked on',
-                'value' => (int) $counts->in_progress_count,
-            ],
-            [
-                'title' => 'Cancelled Tasks',
-                'sub_title' => 'Tasks that have been cancelled',
-                'value' => (int) $counts->cancelled_count,
-            ],
-            [
-                'title' => 'Closed Tasks',
-                'sub_title' => 'Tasks that have been closed',
-                'value' => (int) $counts->closed_count,
-            ],
-            [
-                'title' => "Today's Deadlines",
-                'sub_title' => 'Tasks due today',
-                'value' => (int) $counts->today_deadline_count,
-            ],
-            [
-                'title' => 'Total Tasks',
-                'sub_title' => 'Total number of tasks',
-                'value' => (int) $counts->total_tasks,
-            ],
-        ];
-
-        return [
-            'leads_summary' => $leadSummary,
-            'taskSummary' => $taskSummary
-        ];
-    }
-
-    public function salesDashboard($user, $request){
-
-        $latestStatuses = $this->latestLeadStatuses();
-
-        [$dateFrom, $dateTo] = $this->dateRange($request);
-
-        /*
-        |--------------------------------------------------------------------------
-        | Lead activity base: leads whose latest status was set in the period.
-        | team_user is only joined when filtering by team — joining it always
-        | dropped users without a team and multiplied users in several teams.
-        |--------------------------------------------------------------------------
-        */
-
-        $activityQuery = DB::table('entity_relationships as er')
-            ->where('er.model_type', 'Lead')
-            ->join('leads', 'er.model_id', '=', 'leads.id')
-            ->whereNull('leads.deleted_at')
-            ->joinSub($latestStatuses, 'latest_status', function ($join) {
-                $join->on('er.model_id', '=', 'latest_status.model_id');
-            })
-            ->whereBetween('latest_status.created_at', [$dateFrom, $dateTo])
-            ->join('statuses', 'latest_status.status_id', '=', 'statuses.id')
-            ->where(function ($query) use ($user) {
-                $query->where('leads.author_id', $user->id);
-            });
-
-        // Get overdue leads for admin (all authors)
         $overdue = DB::table('log_entity_statuses as les')
             ->join('leads', 'les.model_id', '=', 'leads.id')
             ->where('les.model_type', 'Lead')
             ->whereNull('leads.deleted_at')
-            ->where(function ($query) use ($user) {
-                $query->where('leads.author_id', $user->id);
+            ->whereExists(function ($query) use ($user) {
+                $query->selectRaw('1')
+                    ->from('entity_relationships as er')
+                    ->whereColumn('er.model_id', 'leads.id')
+                    ->where('er.model_type', 'Lead')
+                    ->where('er.user_id', $user->id);
             })
             ->groupBy('les.model_id')
-            ->havingRaw('MIN(les.created_at) BETWEEN ? AND ?', [
-                $dateFrom,
-                $dateTo,
-            ])
+            ->havingRaw('MIN(les.created_at) BETWEEN ? AND ?', [$dateFrom, $dateTo])
             ->havingRaw('COUNT(*) = 1')
-            ->havingRaw('MIN(les.created_at) <= ?', [
-                Carbon::now()->subDays(14),
-            ])
+            ->havingRaw('MIN(les.created_at) <= ?', [Carbon::now()->subDays(14)])
             ->get()
             ->count();
 
-        /*
-        |--------------------------------------------------------------------------
-        | Summary: each lead has exactly one latest status, so counting distinct
-        | leads per status gives exact totals (summing the per-closer rows
-        | counted a lead once per assignee and skipped unlisted statuses).
-        |--------------------------------------------------------------------------
-        */
-
-        $leadsPerStatus = (clone $activityQuery)
-            ->select('statuses.name', DB::raw('COUNT(DISTINCT er.model_id) as total'))
-            ->groupBy('statuses.name')
-            ->pluck('total', 'name')
-            ->mapWithKeys(fn ($total, $name) => [strtolower($name) => (int) $total]);
-
-        $sales = $this->orderSales($dateFrom, $dateTo);
-
-        $leadSummary = [
-            [
-                'title' => 'Total Leads',
-                'sub_title' => 'Total number of leads',
-                'value' => (int) $leadsPerStatus->sum(),
-            ],
-            [
-                'title' => 'Total Overdues',
-                'sub_title' => 'Leads that are overdue',
-                'value' => (int) $overdue,
-            ],
-            [
-                'title' => 'Approved Leads',
-                'sub_title' => 'Leads that have been approved',
-                'value' => (int) $leadsPerStatus->get('approved', 0),
-            ],
-            [
-                'title' => 'On Hold Leads',
-                'sub_title' => 'Leads currently on hold',
-                'value' => (int) $leadsPerStatus->get('on hold', 0),
-            ],
-            [
-                'title' => 'Sales Generated',
-                'sub_title' => 'Sales generated from paid orders',
-                'value' => (float) ($sales[4]['value'] ?? 0),
-            ],
-            [
-                'title' => 'Declined Leads',
-                'sub_title' => 'Leads that have been declined',
-                'value' => (int) $leadsPerStatus->get('declined', 0),
-            ],
-            [
-                'title' => 'Not Interested Leads',
-                'sub_title' => 'Leads marked as not interested',
-                'value' => (int) $leadsPerStatus->get('not interested', 0),
-            ],
-            [
-                'title' => 'Follow-up Leads',
-                'sub_title' => 'Leads requiring follow-up',
-                'value' => (int) $leadsPerStatus->get('follow up', 0),
-            ],
-            [
-                'title' => 'In-Process Leads',
-                'sub_title' => 'Leads currently being processed',
-                'value' => (int) $leadsPerStatus->get('in process', 0),
-            ],
-            [
-                'title' => 'Pending Leads',
-                'sub_title' => 'Leads awaiting action',
-                'value' => (int) $leadsPerStatus->get('pending', 0),
-            ],
-        ];
-
-        $orderStatuses = DB::table('orders')
-            ->whereBetween('created_at', [$dateFrom, $dateTo])
-            ->select(
-                'status',
-                DB::raw('COUNT(*) as total')
-            )
-            ->groupBy('status')
-            ->pluck('total', 'status');
-
-        $orderSummary = [
-            [
-                'title' => 'Total Orders',
-                'sub_title' => 'Total number of orders',
-                'value' => (int) $orderStatuses->sum(),
-            ],
-            [
-                'title' => 'Unpaid Orders',
-                'sub_title' => 'Orders awaiting payment',
-                'value' => (int) $orderStatuses->get('unpaid', 0),
-            ],
-            [
-                'title' => 'Partially Paid Orders',
-                'sub_title' => 'Orders with partial payments',
-                'value' => (int) $orderStatuses->get('partial', 0),
-            ],
-            [
-                'title' => 'Cancelled Orders',
-                'sub_title' => 'Orders that have been cancelled',
-                'value' => (int) $orderStatuses->get('cancelled', 0),
-            ],
-            [
-                'title' => 'Paid Orders',
-                'sub_title' => 'Orders fully paid',
-                'value' => (int) $orderStatuses->get('paid', 0),
-            ],
-            [
-                'title' => 'Refunded Orders',
-                'sub_title' => 'Orders that have been refunded',
-                'value' => (int) $orderStatuses->get('refunded', 0),
-            ],
-            [
-                'title' => 'Chargeback Orders',
-                'sub_title' => 'Orders disputed through chargebacks',
-                'value' => (int) $orderStatuses->get('chargeback', 0),
-            ],
-            [
-                'title' => 'Voided Orders',
-                'sub_title' => 'Orders that have been voided',
-                'value' => (int) $orderStatuses->get('voided', 0),
-            ],
-        ];
+        $sales = $this->orderSales($dateFrom, $dateTo, userId: $user->id);
+        $totalLeads = (int) $leadsPerStatus->sum();
+        $converted = (int) $sales['converted_leads'];
 
         return [
-            'leads_summary' => $leadSummary,
-            'order_summary' => $orderSummary
+            'total_leads_assigned' => $totalLeads,
+            'leads_in_process' => (int) $leadsPerStatus->get('in process', 0),
+            'leads_declined' => (int) $leadsPerStatus->get('declined', 0),
+            'sales_generated' => $converted,
+            'conversion_ratio' => $totalLeads > 0 ? round(($converted / $totalLeads) * 100, 2) : 0,
+            'pending_follow_ups' => (int) $leadsPerStatus->get('follow up', 0),
+            'overdue_tickets' => $overdue,
+            'sales' => $sales,
+        ];
+    }
+
+    protected function dbaDashboard(User $user, string $scope): array
+    {
+        $userIds = collect([$user->id]);
+
+        if ($scope === 'team') {
+            $teamIds = $user->teams()->pluck('teams.id');
+            $userIds = DB::table('team_user')
+                ->whereIn('team_id', $teamIds)
+                ->pluck('user_id')
+                ->push($user->id)
+                ->unique()
+                ->values();
+        }
+
+        return [
+            'status' => Status::where('model', 'Dba')
+                ->withCount([
+                    'dbas as dbas_count' => function ($query) use ($userIds) {
+                        $query->whereHas('users', fn ($q) => $q->whereIn('users.id', $userIds));
+                    },
+                ])
+                ->get(),
         ];
     }
 
@@ -1125,63 +870,19 @@ class DashboardController extends Controller
         // ];
 
         return [
-            [
-                'title' => 'Orders Placed',
-                'sub_title' => 'Total orders placed',
-                'value' => $ordersTotal,
-            ],
-            [
-                'title' => 'Paid Orders',
-                'sub_title' => 'Orders fully paid',
-                'value' => (int) $orders->orders_paid,
-            ],
-            [
-                'title' => 'Partial Orders',
-                'sub_title' => 'Orders partially paid',
-                'value' => (int) $orders->orders_partial,
-            ],
-            [
-                'title' => 'Unpaid Orders',
-                'sub_title' => 'Orders awaiting payment',
-                'value' => (int) $orders->orders_unpaid,
-            ],
-            [
-                'title' => 'Converted Leads',
-                'sub_title' => 'Leads converted into orders',
-                'value' => (int) $orders->converted_leads,
-            ],
-            [
-                'title' => 'Invoiced Amount',
-                'sub_title' => 'Total amount invoiced',
-                'value' => round((float) $invoiced, 2),
-            ],
-            [
-                'title' => 'Outstanding Amount',
-                'sub_title' => 'Amount pending collection',
-                'value' => round((float) $invoices->outstanding_amount, 2),
-            ],
-            [
-                'title' => 'Revenue',
-                'sub_title' => 'Total revenue received',
-                'value' => round((float) $payments->revenue, 2),
-            ],
-            [
-                'title' => 'Refunds',
-                'sub_title' => 'Total amount refunded',
-                'value' => round((float) $payments->refunds, 2),
-            ],
-            [
-                'title' => 'Payments Count',
-                'sub_title' => 'Total payments processed',
-                'value' => (int) $payments->payments_count,
-            ],
-            [
-                'title' => 'Average Order Value',
-                'sub_title' => 'Average invoiced amount per order',
-                'value' => $ordersTotal > 0
-                    ? round($invoiced / $ordersTotal, 2)
-                    : 0,
-            ],
+            'orders_total' => $ordersTotal,
+            'orders_paid' => (int) $orders->orders_paid,
+            'orders_partial' => (int) $orders->orders_partial,
+            'orders_unpaid' => (int) $orders->orders_unpaid,
+            'converted_leads' => (int) $orders->converted_leads,
+            'invoiced_amount' => $invoiced,
+            'outstanding_amount' => round((float) $invoices->outstanding_amount, 2),
+            'revenue' => round((float) $payments->revenue, 2),
+            'refunds' => round((float) $payments->refunds, 2),
+            'payments_count' => (int) $payments->payments_count,
+            'average_order_value' => $ordersTotal > 0
+                ? round($invoiced / $ordersTotal, 2)
+                : 0,
         ];
     }
 

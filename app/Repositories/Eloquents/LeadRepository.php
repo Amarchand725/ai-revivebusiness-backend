@@ -580,7 +580,7 @@ class LeadRepository extends BaseRepository implements LeadRepositoryContract
         // card counted), so the role filters below must not narrow it further.
         $drilldown = DashboardDrilldown::active() && DashboardDrilldown::leads($query);
 
-        if (!$drilldown && !$auth->hasRole('Admin')) {
+        if (!$drilldown && !$auth->hasFullAccess()) {
             if (in_array('Closer', $roles)) {
 
                 // Leads assigned to this closer
@@ -591,39 +591,32 @@ class LeadRepository extends BaseRepository implements LeadRepositoryContract
                     $q->where('status_id', '<>', Status::where('name', 'Declined')->value('id'));
                 });
 
-            } elseif (in_array('Sales', $roles)) {
+            } elseif (in_array('Sales', $roles) || in_array('Lead Gen', $roles)) {
 
                 // Leads created by this user
                 $query->where('author_id', $auth->id);
 
             } elseif (in_array('Sales lead', $roles)) {
 
-                // Get team member IDs
-                $teamMemberIds = $auth->teams()
-                    ->with('members')
-                    ->get()
-                    ->pluck('members')
-                    ->flatten()
-                    ->pluck('id')
-                    ->toArray();
+                // Resolve IDs only; loading full teams and member models here
+                // added avoidable queries and memory use to every lead listing.
+                $teamIds = $auth->teams()->pluck('teams.id');
+                $teamMemberIds = DB::table('team_user')
+                    ->whereIn('team_id', $teamIds)
+                    ->pluck('user_id')
+                    ->push($auth->id)
+                    ->unique();
 
                 $query->whereIn('author_id', $teamMemberIds);
 
             }else{
-                // Get team members
-                $teams = $auth->teams()->with('members')->get();
-
-                $userIds = $teams
-                    ->pluck('members')
-                    ->flatten()
-                    ->pluck('id')
-                    ->toArray();
-
-                // Add self
-                $userIds[] = $auth->id;
-
-                // Unique IDs
-                $userIds = array_unique($userIds);
+                $teamIds = $auth->teams()->pluck('teams.id');
+                $userIds = DB::table('team_user')
+                    ->whereIn('team_id', $teamIds)
+                    ->pluck('user_id')
+                    ->push($auth->id)
+                    ->unique()
+                    ->values();
                 /**
                  * Leads ownership is tracked via statusLogs.assignee_id
                  */

@@ -11,6 +11,7 @@ use App\Models\AttributeType;
 use App\Models\Status;
 use App\Traits\HasCustomFilterTrait;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Builder;
 use App\Repositories\Eloquents\BaseRepository;
@@ -247,16 +248,15 @@ class DbaRepository extends BaseRepository implements DbaRepositoryContract
 
         if($auth->hasRole('Customer')){
             $query->where('lead_id', $auth?->lead_id);
-        }else if (!$auth->hasRole('Admin')) {
-            // Fetch team member IDs
-            $teams = $auth->teams()->with('members')->get();
-            $userIds = $teams->pluck('members.*.id')->flatten()->toArray();
-
-            // Always include the authenticated user too
-            $userIds[] = $auth->id;
-
-            // Remove duplicates
-            $userIds = array_unique($userIds);
+        }else if (!$auth->hasFullAccess()) {
+            // Fetch only IDs instead of hydrating every team and member model.
+            $teamIds = $auth->teams()->pluck('teams.id');
+            $userIds = DB::table('team_user')
+                ->whereIn('team_id', $teamIds)
+                ->pluck('user_id')
+                ->push($auth->id)
+                ->unique()
+                ->values();
 
             // 🔵 Regular user → show DBAs linked to self or team members
             $query->whereHas('users', function ($q) use ($userIds) {

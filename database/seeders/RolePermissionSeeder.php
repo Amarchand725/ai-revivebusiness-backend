@@ -57,6 +57,12 @@ class RolePermissionSeeder extends Seeder
     private function getPermissions($guard = 'user'): array
     {
         $generalPermissions = [
+            // Dashboard composition (data visibility is resolved separately)
+            'dashboard-view-team-sales',
+            'dashboard-view-personal-sales',
+            'dashboard-view-personal-closer',
+            'dashboard-view-dba',
+
             // Role management
             'role-list',
             'role-create',
