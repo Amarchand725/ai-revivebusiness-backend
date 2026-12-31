@@ -76,7 +76,7 @@
 
                         <br><br>
 
-                        @if($user->is_subscribed==1)
+                        @if($user->is_subscribed == 1 && \Illuminate\Support\Facades\Route::has('unsubscribe'))
                             You're receiving this email because you have an account with us.
 
                             <br>

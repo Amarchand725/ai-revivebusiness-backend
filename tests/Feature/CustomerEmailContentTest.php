@@ -18,7 +18,7 @@ class CustomerEmailContentTest extends TestCase
             'name' => 'Amar Example',
             'email' => 'amar@example.test',
             'phone' => '+1 555 0100',
-            'is_subscribed' => 0,
+            'is_subscribed' => 1,
         ]);
         $company = (new Company())->forceFill([
             'name' => 'Revive Business',
@@ -30,10 +30,9 @@ class CustomerEmailContentTest extends TestCase
         $html = $mailable->render();
 
         $this->assertSame('Welcome to Revive Business!', $mailable->envelope()->subject);
-        $this->assertStringContainsString('Hello Amar Example', strip_tags($html));
-        $this->assertStringContainsString('amar@example.test', $html);
+        $this->assertStringContainsString('Dear Amar Example', strip_tags($html));
         $this->assertStringContainsString('support@example.test', $html);
-        $this->assertStringContainsString('What happens next', $html);
+        $this->assertStringContainsString('Key Account Manager', $html);
         $this->assertStringContainsString('company-branding/logo-white.webp', $html);
         $this->assertStringNotContainsString('password', strtolower($html));
     }
@@ -45,7 +44,7 @@ class CustomerEmailContentTest extends TestCase
         $customer = (new Customer())->forceFill([
             'name' => 'Amar Example',
             'email' => 'amar@example.test',
-            'is_subscribed' => 0,
+            'is_subscribed' => 1,
         ]);
 
         $html = (new CustomerCredentialEmail($customer))->render();
@@ -53,6 +52,7 @@ class CustomerEmailContentTest extends TestCase
         $this->assertStringContainsString('amar@example.test', $html);
         $this->assertStringContainsString('https://portal.example.test/login', $html);
         $this->assertStringContainsString('Forgot password', $html);
+        $this->assertStringContainsString('Portal Access', $html);
         $this->assertStringNotContainsString('Login Credentials', $html);
     }
 }

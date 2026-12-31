@@ -62,7 +62,7 @@
                                 <td colspan="2"
                                     bgcolor="#2563EB"
                                     style="padding:14px 20px;font-size:18px;font-weight:bold;color:#ffffff;">
-                                    Login Credentials
+                                    Portal Access
                                 </td>
                             </tr>
 
@@ -132,7 +132,7 @@
                             This is an automated email. Please do not reply directly to this message.
                         </p>
 
-                        @if($user->is_subscribed==1)
+                        @if($user->is_subscribed == 1 && \Illuminate\Support\Facades\Route::has('unsubscribe'))
                             <br>
 
                             <a href="{{ route('unsubscribe', [
