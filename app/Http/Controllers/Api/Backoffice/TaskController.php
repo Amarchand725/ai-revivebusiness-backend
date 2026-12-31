@@ -60,7 +60,7 @@ class TaskController extends Controller
     {
         $response = $this->repo->showModel($task, 
                         [
-                            'author', 'status', 'parent', 'responsible', 'lead', 
+                            'author', 'status', 'parent', 'responsible', 'lead.attachments', 
                             'service', 'assignees', 'observers', 'comments.attachments', 'logs'
                         ]
                     );

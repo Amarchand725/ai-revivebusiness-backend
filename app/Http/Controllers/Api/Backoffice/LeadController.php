@@ -80,7 +80,7 @@ class LeadController extends Controller
      */
     public function show(Lead $lead)
     {
-        $response = $this->repo->showModel($lead, ['source','brand', 'company', 'country', 'attachments', 'dba', 'lastStatusLog', 'statusLogs', 'assignees', 'meetings', 'author']);
+        $response = $this->repo->showModel($lead, ['source','brand', 'company', 'country', 'attachments', 'dba', 'lastStatusLog', 'statusLogs', 'assignees', 'meetings', 'author', 'tasks.status', 'tasks.responsible', 'tasks.service', 'tasks.parent']);
         return successResponse($response, trans('generic.show', ['model' => $this->model]));
     }
 

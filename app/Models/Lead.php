@@ -151,6 +151,11 @@ class Lead extends Model
         return $this->hasOne(Customer::class, 'lead_id', 'id');
     }
 
+    public function tasks()
+    {
+        return $this->hasMany(Task::class);
+    }
+
     public function orders()
     {
         return $this->hasMany(Order::class);

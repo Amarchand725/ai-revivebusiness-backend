@@ -23,7 +23,7 @@ class TaskResource extends JsonResource
             "description" => $this->description,
             "created_at" => $this->created_at?->format(DATE_FORMAT),
 
-            'parent' => $this->whenLoaded('parent', fn() => TaskCategoryResource::make($this->parent)),
+            'parent' => $this->whenLoaded('parent', fn() => self::make($this->parent)),
             'author' => $this->whenLoaded('author', fn() => UserResource::make($this->author)),
             'status' => $this->whenLoaded('status', fn() => StatusResource::make($this->status)),
             'lead' => $this->whenLoaded('lead', fn() => LeadResource::make($this->lead)),
@@ -32,7 +32,7 @@ class TaskResource extends JsonResource
             'assignees' => $this->whenLoaded('assignees', fn() => UserResource::collection($this->assignees)),
             'observers' => $this->whenLoaded('observers', fn() => UserResource::collection($this->observers)),
             'comments' => $this->whenLoaded('comments', fn() => TaskCommentResource::collection($this->comments)),
-            'attachments' => AttachmentResource::collection($this->attachments),
+            'attachments' => $this->whenLoaded('comments', fn() => AttachmentResource::collection($this->attachments)),
             'logs' => $this->whenLoaded('logs', fn() => TaskLogResource::collection($this->logs)),
         ];
     }

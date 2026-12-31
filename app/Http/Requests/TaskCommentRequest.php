@@ -7,6 +7,7 @@ use App\Models\TaskComment;
 use App\Models\User;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Validation\Rule;
 
 class TaskCommentRequest extends FormRequest
 {
@@ -15,7 +16,17 @@ class TaskCommentRequest extends FormRequest
      */
     public function authorize(): bool
     {
-        return Auth::check();
+        if (! Auth::check()) {
+            return false;
+        }
+
+        if (empty($this->input('attachments'))) {
+            return true;
+        }
+
+        $task = Task::where('uuid', $this->input('task_id'))->first();
+
+        return $task && $task->assignees()->whereKey(Auth::id())->exists();
     }
 
     /**
@@ -30,7 +41,12 @@ class TaskCommentRequest extends FormRequest
             'parent_id' => ['nullable', 'exists:task_comments,id'],
             'comment' => ['nullable'],
             'attachments' => ['nullable', 'array'],
-            'attachments.*' => ['nullable', 'exists:attachments,uuid'],
+            'attachments.*' => [
+                'nullable',
+                Rule::exists('attachments', 'uuid')->where(fn ($query) => $query
+                    ->where('model_type', (new Task())->getMorphClass())
+                    ->where('model_id', $this->input('task_id'))),
+            ],
         ];
     }
 

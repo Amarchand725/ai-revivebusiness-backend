@@ -39,6 +39,7 @@ class LeadResource extends JsonResource
             'assignees' => $this->whenLoaded('assignees', fn() => UserResource::collection($this->assignees)),
             'meetings' => $this->whenLoaded('meetings', fn() => MeetingResource::collection($this->meetings)),
             'orders' => $this->whenLoaded('orders', fn() => OrderResource::collection($this->orders)),
+            'tasks' => $this->whenLoaded('tasks', fn() => TaskResource::collection($this->tasks)),
         ];
     }
 }
