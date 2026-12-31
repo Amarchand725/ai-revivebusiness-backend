@@ -281,24 +281,24 @@ class TaskRepository extends BaseRepository implements TaskRepositoryContract
     protected function applyCustomFilters($query): Builder
     {
 
-        $today = Carbon::today()->toDateString();
+        // $today = Carbon::today()->toDateString();
 
-        $query->leftJoin('statuses as s', 'tasks.status_id', '=', 's.id')
-            ->orderByRaw("
-                CASE
-                    WHEN tasks.deadline < ? THEN 1
-                    WHEN DATE(tasks.deadline) = ? THEN 2
-                    WHEN s.name = 'pending' THEN 3
-                    WHEN s.name = 'in_progress' THEN 4
-                    ELSE 5
-                END
-            ", [$today, $today])
-            ->orderBy('tasks.deadline', 'asc')
-            ->select('tasks.*');
+        // $query->leftJoin('statuses as s', 'tasks.status_id', '=', 's.id')
+        //     ->orderByRaw("
+        //         CASE
+        //             WHEN tasks.deadline < ? THEN 1
+        //             WHEN DATE(tasks.deadline) = ? THEN 2
+        //             WHEN s.name = 'pending' THEN 3
+        //             WHEN s.name = 'in_progress' THEN 4
+        //             ELSE 5
+        //         END
+        //     ", [$today, $today])
+        //     ->orderBy('tasks.deadline', 'asc')
+        //     ->select('tasks.*');
 
-        if (DashboardDrilldown::active()) {
-            DashboardDrilldown::tasks($query);
-        }
+        // if (DashboardDrilldown::active()) {
+        //     DashboardDrilldown::tasks($query);
+        // }
 
         return $query;
     }
