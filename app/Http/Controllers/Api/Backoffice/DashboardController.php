@@ -832,7 +832,7 @@ class DashboardController extends Controller
             ->selectRaw("
                 COALESCE(SUM(i.amount), 0) as invoiced_amount,
                 COALESCE(SUM(CASE WHEN i.status IN (?, ?, ?) THEN 0
-                    ELSE GREATEST(i.amount - COALESCE(pm.paid_amount, 0), 0) END), 0) as outstanding_amount
+                    WHEN i.amount - COALESCE(pm.paid_amount, 0) > 0                    THEN i.amount - COALESCE(pm.paid_amount, 0)                    ELSE 0 END), 0) as outstanding_amount
             ", $closed)
             ->first();
 
@@ -957,10 +957,17 @@ class DashboardController extends Controller
      */
     protected function monthlySales(string $dateFrom, string $dateTo, ?int $teamId = null): Collection
     {
+        $monthExpression = DB::getDriverName() === 'sqlite'
+            ? "strftime('%%Y-%%m', %s)"
+            : "DATE_FORMAT(%s, '%%Y-%%m')";
+
+        $ordersMonth = sprintf($monthExpression, 'o.created_at');
+        $paymentsMonth = sprintf($monthExpression, 'p.transaction_time');
+
         $orders = $this->scopeOrders(DB::table('orders as o'), $teamId)
             ->whereBetween('o.created_at', [$dateFrom, $dateTo])
             ->selectRaw("
-                DATE_FORMAT(o.created_at, '%Y-%m') as month_key,
+                {$ordersMonth} as month_key,
                 COUNT(*) as orders,
                 COUNT(DISTINCT CASE WHEN o.status IN (?, ?) THEN o.lead_id END) as total_sales
             ", $this->convertedOrderStatuses())
@@ -976,7 +983,7 @@ class DashboardController extends Controller
         )
             ->whereNull('p.deleted_at')
             ->whereBetween('p.transaction_time', [$dateFrom, $dateTo])
-            ->selectRaw("DATE_FORMAT(p.transaction_time, '%Y-%m') as month_key, SUM({$this->revenueSql()}) as revenue")
+            ->selectRaw("{$paymentsMonth} as month_key, SUM({$this->revenueSql()}) as revenue")
             ->groupBy('month_key')
             ->pluck('revenue', 'month_key');
 

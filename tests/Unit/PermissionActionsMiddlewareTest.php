@@ -22,6 +22,10 @@ class PermissionActionsMiddlewareTest extends TestCase
         );
 
         $this->assertSame(403, $response->getStatusCode());
+        $this->assertSame(
+            'No permission is configured for action: unknownAction.',
+            $response->getData(true)['message']
+        );
     }
 
     public function test_bulk_destroy_requires_bulk_delete_permission(): void
@@ -43,7 +47,11 @@ class PermissionActionsMiddlewareTest extends TestCase
     private function requestForAction(string $action): Request
     {
         $request = Request::create('/leads', 'POST');
-        $route = new Route(['POST'], '/leads', ['uses' => "Controller@{$action}"]);
+        $controller = "Controller@{$action}";
+        $route = new Route(['POST'], '/leads', [
+            'uses' => $controller,
+            'controller' => $controller,
+        ]);
         $request->setRouteResolver(fn () => $route);
         $request->setUserResolver(fn () => Mockery::mock(User::class));
 

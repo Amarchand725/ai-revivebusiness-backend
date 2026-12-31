@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\Backoffice;
 use App\Http\Controllers\Controller;
 use App\Models\Team;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Carbon\Carbon;
 use App\Exports\CallsCounterExport;
@@ -14,104 +15,13 @@ use Barryvdh\DomPDF\Facade\Pdf;
 class ReportController extends Controller
 {
     public function callsCounterSummary(Request $request){
-        $from = $request->date_from
-            ? Carbon::parse($request->date_from)->toDateString()
-            : now()->startOfMonth()->toDateString();
-
-        $to = $request->date_to
-            ? Carbon::parse($request->date_to)->toDateString()
-            : now()->endOfMonth()->toDateString();
-
-        $teamId = null;
-        
-        if(!empty($request->team_id)){
-            $team   = Team::where("uuid", $request->team_id)->first();
-            if(!empty($team)){
-                $teamId = $team->id;    
-            }
-        }
-
-        $summary = DB::table('agent_call_reports as acr')
-            ->join('users as u', 'u.id', '=', 'acr.user_id')
-
-            ->leftJoin('team_user as tu', 'tu.user_id', '=', 'u.id')
-
-            ->when($teamId, function ($query) use ($teamId) {
-                $query->where('tu.team_id', $teamId);
-            })
-            // leads created by agent
-            ->leftJoin('leads as l', 'l.author_id', '=', 'u.id')
-
-            // assigned leads
-            ->leftJoin('entity_relationships as er', function ($join) {
-                $join->on('er.user_id', '=', 'u.id')
-                    ->where('er.model_type', 'Lead');
-            })
-
-            // status logs
-            ->leftJoin('log_entity_statuses as les', function ($join) {
-                $join->on('les.model_id', '=', 'er.model_id')
-                    ->where('les.model_type', 'Lead');
-            })
-
-            ->leftJoin('statuses as s', 's.id', '=', 'les.status_id')
-
-            ->select(
-                'acr.user_id',
-                'u.name',
-
-                DB::raw("DATE_FORMAT(acr.report_date,'%Y-%m') as month_key"),
-                DB::raw("DATE_FORMAT(acr.report_date,'%b %Y') as report_month"),
-
-                DB::raw('SUM(acr.no_of_dials) as no_of_dials'),
-                DB::raw('SUM(acr.answered_calls) as answered_calls'),
-
-                DB::raw("TIME_FORMAT(SEC_TO_TIME(SUM(TIME_TO_SEC(acr.call_duration))), '%H:%i:%s') as call_duration"),
-
-                DB::raw('SUM(acr.interested_leads) as interested_leads'),
-
-                // leads created
-                DB::raw('COUNT(DISTINCT l.id) as leads_gen'),
-
-                // assigned leads
-                DB::raw('COUNT(DISTINCT er.model_id) as assigned_leads'),
-
-                // approved
-                DB::raw("COUNT(DISTINCT CASE WHEN s.name='Approved' THEN les.model_id END) as approved_leads"),
-
-                // sales
-                DB::raw("COUNT(DISTINCT CASE WHEN s.name='Sale Generated' THEN les.model_id END) as sales_generated")
-            )
-
-            ->whereBetween('acr.report_date', [$from, $to])
-
-            ->groupBy(
-                'acr.user_id',
-                'u.name',
-                DB::raw("DATE_FORMAT(acr.report_date,'%Y-%m')")
-            )
-
-            ->orderBy('month_key')
-
-            ->get();
-
-            $summary = $summary->map(function ($row) {
-
-                // Qualified Lead %
-                $row->qualified_lead = $row->answered_calls > 0
-                    ? round(($row->approved_leads / $row->answered_calls) * 100, 2)
-                    : 0;
-
-                // Closing %
-                $row->closing_lead = $row->approved_leads > 0
-                    ? round(($row->sales_generated / $row->approved_leads) * 100, 2)
-                    : 0;
-
-                return $row;
-            });
-
-        return successResponse($summary, 'Calls Counter Summary', 200);
+        return successResponse(
+            $this->callsCounterReport($request),
+            'Calls Counter Summary',
+            200
+        );
     }
+
     public function leadsComments(Request $request){
         $leads = DB::table('leads as l')
             ->join('dbas as d', 'd.lead_id', '=', 'l.id')
@@ -176,101 +86,7 @@ class ReportController extends Controller
 
     public function callsCounterExport(Request $request)
     {
-        $from = $request->date_from
-            ? Carbon::parse($request->date_from)->toDateString()
-            : now()->startOfMonth()->toDateString();
-
-        $to = $request->date_to
-            ? Carbon::parse($request->date_to)->toDateString()
-            : now()->endOfMonth()->toDateString();
-
-        $teamId = null;
-        
-        if(!empty($request->team_id)){
-            $team   = Team::where("uuid", $request->team_id)->first();
-            if(!empty($team)){
-                $teamId = $team->id;    
-            }
-        }
-
-        $summary = DB::table('agent_call_reports as acr')
-            ->join('users as u', 'u.id', '=', 'acr.user_id')
-
-            ->leftJoin('team_user as tu', 'tu.user_id', '=', 'u.id')
-
-            ->when($teamId, function ($query) use ($teamId) {
-                $query->where('tu.team_id', $teamId);
-            })
-            // leads created by agent
-            ->leftJoin('leads as l', 'l.author_id', '=', 'u.id')
-
-            // assigned leads
-            ->leftJoin('entity_relationships as er', function ($join) {
-                $join->on('er.user_id', '=', 'u.id')
-                    ->where('er.model_type', 'Lead');
-            })
-
-            // status logs
-            ->leftJoin('log_entity_statuses as les', function ($join) {
-                $join->on('les.model_id', '=', 'er.model_id')
-                    ->where('les.model_type', 'Lead');
-            })
-
-            ->leftJoin('statuses as s', 's.id', '=', 'les.status_id')
-
-            ->select(
-                'acr.user_id',
-                'u.name',
-
-                DB::raw("DATE_FORMAT(acr.report_date,'%Y-%m') as month_key"),
-                DB::raw("DATE_FORMAT(acr.report_date,'%b %Y') as report_month"),
-
-                DB::raw('SUM(acr.no_of_dials) as no_of_dials'),
-                DB::raw('SUM(acr.answered_calls) as answered_calls'),
-
-                DB::raw("TIME_FORMAT(SEC_TO_TIME(SUM(TIME_TO_SEC(acr.call_duration))), '%H:%i:%s') as call_duration"),
-
-                DB::raw('SUM(acr.interested_leads) as interested_leads'),
-
-                // leads created
-                DB::raw('COUNT(DISTINCT l.id) as leads_gen'),
-
-                // assigned leads
-                DB::raw('COUNT(DISTINCT er.model_id) as assigned_leads'),
-
-                // approved
-                DB::raw("COUNT(DISTINCT CASE WHEN s.name='Approved' THEN les.model_id END) as approved_leads"),
-
-                // sales
-                DB::raw("COUNT(DISTINCT CASE WHEN s.name='Sale Generated' THEN les.model_id END) as sales_generated")
-            )
-
-            ->whereBetween('acr.report_date', [$from, $to])
-
-            ->groupBy(
-                'acr.user_id',
-                'u.name',
-                DB::raw("DATE_FORMAT(acr.report_date,'%Y-%m')")
-            )
-
-            ->orderBy('month_key')
-
-            ->get();
-
-            $summary = $summary->map(function ($row) {
-
-                // Qualified Lead %
-                $row->qualified_lead = $row->answered_calls > 0
-                    ? round(($row->approved_leads / $row->answered_calls) * 100, 2)
-                    : 0;
-
-                // Closing %
-                $row->closing_lead = $row->approved_leads > 0
-                    ? round(($row->sales_generated / $row->approved_leads) * 100, 2)
-                    : 0;
-
-                return $row;
-            });
+        $summary = $this->callsCounterReport($request);
 
         if ($request->type == 'excel') {
             return Excel::download(new CallsCounterExport($summary), 'calls_report.xlsx');
@@ -283,5 +99,114 @@ class ReportController extends Controller
 
             return $pdf->download('calls_report.pdf');
         }
+    }
+
+    /**
+     * Build one report for both the API and downloads. Keep month formatting
+     * and duration serialization in PHP so both supported SQL drivers return
+     * the same response fields without MySQL-only date/time functions.
+     */
+    private function callsCounterReport(Request $request): Collection
+    {
+        $from = $request->date_from
+            ? Carbon::parse($request->date_from)->toDateString()
+            : now()->startOfMonth()->toDateString();
+
+        $to = $request->date_to
+            ? Carbon::parse($request->date_to)->toDateString()
+            : now()->endOfMonth()->toDateString();
+
+        $teamId = null;
+
+        if(!empty($request->team_id)){
+            $team = Team::where("uuid", $request->team_id)->first();
+            if(!empty($team)){
+                $teamId = $team->id;
+            }
+        }
+
+        $monthKey = DB::getDriverName() === 'sqlite'
+            ? "strftime('%Y-%m', acr.report_date)"
+            : "DATE_FORMAT(acr.report_date, '%Y-%m')";
+
+        $durationSeconds = DB::getDriverName() === 'sqlite'
+            ? 'SUM(CAST(substr(acr.call_duration, 1, 2) AS INTEGER) * 3600 + CAST(substr(acr.call_duration, 4, 2) AS INTEGER) * 60 + CAST(substr(acr.call_duration, 7, 2) AS INTEGER))'
+            : 'SUM(TIME_TO_SEC(acr.call_duration))';
+
+        // Keep each aggregate independent: joining reports, authored leads,
+        // assignments and status logs together multiplies call totals by the
+        // number of related rows. These subqueries preserve the same metrics
+        // without creating a cross-product and still use one report query.
+        $teamMembers = DB::table('team_user')
+            ->select('user_id')
+            ->when($teamId, fn ($query) => $query->where('team_id', $teamId))
+            ->distinct();
+
+        $authoredLeads = DB::table('leads')
+            ->selectRaw('author_id as user_id, COUNT(*) as leads_gen')
+            ->groupBy('author_id');
+
+        $assignedLeads = DB::table('entity_relationships as er')
+            ->leftJoin('log_entity_statuses as les', function ($join) {
+                $join->on('les.model_id', '=', 'er.model_id')
+                    ->where('les.model_type', 'Lead');
+            })
+            ->leftJoin('statuses as s', 's.id', '=', 'les.status_id')
+            ->where('er.model_type', 'Lead')
+            ->groupBy('er.user_id')
+            ->select(
+                'er.user_id',
+                DB::raw('COUNT(DISTINCT er.model_id) as assigned_leads'),
+                DB::raw("COUNT(DISTINCT CASE WHEN s.name='Approved' THEN les.model_id END) as approved_leads"),
+                DB::raw("COUNT(DISTINCT CASE WHEN s.name='Sale Generated' THEN les.model_id END) as sales_generated")
+            );
+
+        return DB::table('agent_call_reports as acr')
+            ->join('users as u', 'u.id', '=', 'acr.user_id')
+            ->leftJoinSub($teamMembers, 'tm', 'tm.user_id', '=', 'u.id')
+            ->when($teamId, fn ($query) => $query->whereNotNull('tm.user_id'))
+            ->leftJoinSub($authoredLeads, 'al', 'al.user_id', '=', 'u.id')
+            ->leftJoinSub($assignedLeads, 'asl', 'asl.user_id', '=', 'u.id')
+            ->select(
+                'acr.user_id',
+                'u.name',
+                DB::raw("{$monthKey} as month_key"),
+                DB::raw('SUM(acr.no_of_dials) as no_of_dials'),
+                DB::raw('SUM(acr.answered_calls) as answered_calls'),
+                DB::raw("{$durationSeconds} as call_duration_seconds"),
+                DB::raw('SUM(acr.interested_leads) as interested_leads'),
+                DB::raw('COALESCE(MAX(al.leads_gen), 0) as leads_gen'),
+                DB::raw('COALESCE(MAX(asl.assigned_leads), 0) as assigned_leads'),
+                DB::raw('COALESCE(MAX(asl.approved_leads), 0) as approved_leads'),
+                DB::raw('COALESCE(MAX(asl.sales_generated), 0) as sales_generated')
+            )
+            ->whereBetween('acr.report_date', [$from, $to])
+            ->groupBy('acr.user_id', 'u.name', DB::raw($monthKey))
+            ->orderBy('month_key')
+            ->get()
+            ->map(function ($row) {
+                $seconds = (int) $row->call_duration_seconds;
+                $row->report_month = Carbon::createFromFormat('Y-m', $row->month_key)->format('M Y');
+                $row->call_duration = sprintf(
+                    '%02d:%02d:%02d',
+                    intdiv($seconds, 3600),
+                    intdiv($seconds % 3600, 60),
+                    $seconds % 60
+                );
+
+                // Qualified Lead %
+                $row->qualified_lead = $row->answered_calls > 0
+                    ? round(($row->approved_leads / $row->answered_calls) * 100, 2)
+                    : 0;
+
+                // Closing %
+                $row->closing_lead = $row->approved_leads > 0
+                    ? round(($row->sales_generated / $row->approved_leads) * 100, 2)
+                    : 0;
+
+                unset($row->call_duration_seconds);
+
+                return $row;
+            });
     }
 }

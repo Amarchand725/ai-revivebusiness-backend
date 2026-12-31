@@ -18,6 +18,7 @@ class ActivityLogResource extends JsonResource
     public function toArray($request)
     {
         $subject = $this->subject;
+        $causer = $this->causer;
 
         $attributes = $this->properties['attributes'] ?? [];
 
@@ -40,9 +41,9 @@ class ActivityLogResource extends JsonResource
             'event' => $this->event,
             'subject_type' => $this->subject_type,
             'description' => $this->description,
-            'causer' => $this->causer ? [
-                'id' => $this->causer->id,
-                'name' => $this->causer->name,
+            'causer' => $causer ? [
+                'id' => $causer->id,
+                'name' => $causer->name,
             ] : NULL,
             'subject_test' => $subject,
             'subject' => $subject ? [

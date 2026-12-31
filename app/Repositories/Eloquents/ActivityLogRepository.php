@@ -14,7 +14,7 @@ class ActivityLogRepository extends BaseRepository implements ActivityLogReposit
     /**
      * Default relations to load
      */
-    protected array $defaultRelations = [];
+    protected array $defaultRelations = ['subject', 'causer'];
 
     /**
      * Constructor with property promotion
