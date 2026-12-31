@@ -188,6 +188,24 @@ abstract class PaymentGatewayService
             }
 
             $this->updateOrderStatus($order, $isRecurring);
+
+            if ($invoice->status === InvoiceStatusEnum::PAID->value) {
+                $invoice->loadMissing(['brand', 'account', 'currency', 'order.lead']);
+                $lead = $invoice->order?->lead;
+
+                \App\Helpers\EmailHelper::emailSender([
+                    'name' => $lead?->name,
+                    'phonenumber' => $lead?->phone,
+                    'address' => $lead?->address,
+                    'id' => $invoice->id,
+                    'description' => $invoice->note,
+                    'amount' => $invoice->amount,
+                    'brand' => $invoice->brand,
+                    'currency' => $invoice->currency?->symbol ?? '$',
+                    'payment_account' => $invoice->account,
+                    'email' => $lead?->email,
+                ]);
+            }
         }
 
         return $payment;

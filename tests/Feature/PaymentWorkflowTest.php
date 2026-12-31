@@ -63,6 +63,11 @@ class PaymentWorkflowTest extends TestCase
     public function test_duplicate_webhook_does_not_duplicate_financial_updates(): void
     {
         $invoice = $this->invoice();
+        \Illuminate\Support\Facades\Bus::fake();
+        $invoice->order->setRelation('lead', new \App\Models\Lead([
+            'name' => 'Test Client',
+            'email' => 'client@example.test',
+        ]));
         $controller = new PaymentWorkflowTestController;
         $payload = [
             'transactionid' => 'gateway-transaction-1',
@@ -79,6 +84,7 @@ class PaymentWorkflowTest extends TestCase
         $this->assertSame(1, $invoice->allocations()->count());
         $this->assertSame(100.0, (float) $invoice->fresh()->paid_amount);
         $this->assertSame(0.0, (float) $invoice->fresh()->remaining_amount);
+        \Illuminate\Support\Facades\Bus::assertDispatched(\App\Jobs\SendInvoicePaidEmailJob::class, 2);
     }
 
     public function test_already_paid_invoice_is_rejected_before_gateway_processing(): void

@@ -6,18 +6,27 @@ use App\Helpers\EmailHelper;
 use App\Jobs\SendEmailJob;
 use App\Jobs\SendInvoicePaidEmailJob;
 use App\Jobs\SendOneSignalJob;
+use App\Models\Brand;
+use App\Models\Currency;
+use App\Models\Invoice;
+use App\Models\Lead;
+use App\Models\Order;
+use App\Models\PaymentAccount;
 use App\Models\Task;
 use App\Models\User;
 use App\Notifications\SystemNotification;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Mail\Message;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Schema;
 use RuntimeException;
+use Symfony\Component\Mime\Email;
 use Tests\TestCase;
 
 class RedisQueueWorkflowTest extends TestCase
@@ -47,41 +56,50 @@ class RedisQueueWorkflowTest extends TestCase
         });
     }
 
-    public function test_paid_invoice_email_is_sent_only_once_for_the_same_invoice(): void
+    public function test_paid_invoice_email_has_a_pdf_attachment_and_is_sent_only_once(): void
     {
-        Schema::create('logs', function (Blueprint $table): void {
-            $table->id();
-            $table->uuid('uuid')->nullable();
-            $table->string('log_name')->nullable();
-            $table->text('description');
-            $table->string('causer_type')->nullable();
-            $table->unsignedBigInteger('causer_id')->nullable();
-            $table->text('properties')->nullable();
-            $table->timestamps();
-        });
-        Schema::create('activity_log', function (Blueprint $table): void {
-            $table->id();
-            $table->string('log_name')->nullable();
-            $table->text('description');
-            $table->string('subject_type')->nullable();
-            $table->unsignedBigInteger('subject_id')->nullable();
-            $table->string('causer_type')->nullable();
-            $table->unsignedBigInteger('causer_id')->nullable();
-            $table->text('properties')->nullable();
-            $table->string('event')->nullable();
-            $table->uuid('batch_uuid')->nullable();
-            $table->timestamps();
-        });
+        $this->createPaidInvoiceSchema();
+        $invoice = $this->createPaidInvoice();
+        $capturedMessage = null;
+
         Config::set('mail.from.address', null);
         Config::set('mail.mailers.smtp.username', null);
         Config::set('mail.mailers.smtp.password', null);
-        Mail::shouldReceive('send')->once()->andReturnNull();
+        Mail::shouldReceive('send')->once()->andReturnUsing(
+            function (string $view, array $data, callable $callback) use (&$capturedMessage): void {
+                $this->assertStringContainsString('Payment Received', view($view, $data)->render());
+                $message = new Message(new Email());
+                $callback($message);
+                $capturedMessage = $message->getSymfonyMessage();
+            }
+        );
 
-        $job = new SendInvoicePaidEmailJob(['id' => 42, 'email' => 'client@example.test']);
+        $job = new SendInvoicePaidEmailJob(['id' => $invoice->id, 'email' => 'client@example.test']);
         $job->handle();
         $job->handle();
 
+        $this->assertSame('Paid Invoice', $capturedMessage->getSubject());
+        $this->assertSame('client@example.test', $capturedMessage->getTo()[0]->getAddress());
+        $this->assertCount(1, $capturedMessage->getAttachments());
+        $attachment = $capturedMessage->getAttachments()[0];
+        $this->assertSame('invoice-'.$invoice->id.'.pdf', $attachment->getFilename());
+        $this->assertSame('application/pdf', $attachment->getContentType());
+        $this->assertStringStartsWith('%PDF-', $attachment->getBody());
         $this->assertSame(1, DB::table('logs')->count());
+    }
+
+    public function test_missing_invoice_is_logged_without_sending_email(): void
+    {
+        $this->createPaidInvoiceSchema();
+        Log::spy();
+        Mail::shouldReceive('send')->never();
+
+        (new SendInvoicePaidEmailJob(['id' => 999, 'email' => 'client@example.test']))->handle();
+
+        Log::shouldHaveReceived('error')->once()->with(
+            'Paid invoice email skipped because the invoice does not exist.',
+            ['invoice_id' => 999]
+        );
     }
 
     public function test_notification_uses_after_commit_queue_policy_and_suppresses_duplicate_business_event(): void
@@ -164,5 +182,140 @@ class RedisQueueWorkflowTest extends TestCase
         $this->assertTrue($push->afterCommit);
         $this->assertSame(3, $push->tries);
         $this->assertSame(30, $push->timeout);
+    }
+
+    private function createPaidInvoice(): Invoice
+    {
+        $brand = Brand::query()->create(['name' => 'Revive Business']);
+        $lead = Lead::query()->create([
+            'name' => 'Test Client',
+            'email' => 'client@example.test',
+            'phone' => '123456789',
+        ]);
+        $order = Order::query()->create([
+            'lead_id' => $lead->id,
+            'brand_id' => $brand->id,
+            'amount' => 100,
+            'state_fee' => 0,
+            'status' => 'paid',
+        ]);
+
+        return $order->invoices()->create([
+            'brand_id' => $brand->id,
+            'account_id' => PaymentAccount::query()->create(['name' => 'Test account'])->id,
+            'currency_id' => Currency::query()->create(['name' => 'USD', 'symbol' => '$'])->id,
+            'amount' => 100,
+            'usd_amount' => 100,
+            'status' => 'paid',
+        ]);
+    }
+
+    private function createPaidInvoiceSchema(): void
+    {
+        Schema::create('logs', function (Blueprint $table): void {
+            $table->id();
+            $table->uuid('uuid')->nullable();
+            $table->string('log_name')->nullable();
+            $table->text('description');
+            $table->string('causer_type')->nullable();
+            $table->unsignedBigInteger('causer_id')->nullable();
+            $table->text('properties')->nullable();
+            $table->timestamps();
+        });
+        Schema::create('activity_log', function (Blueprint $table): void {
+            $table->id();
+            $table->string('log_name')->nullable();
+            $table->text('description');
+            $table->string('subject_type')->nullable();
+            $table->unsignedBigInteger('subject_id')->nullable();
+            $table->string('causer_type')->nullable();
+            $table->unsignedBigInteger('causer_id')->nullable();
+            $table->text('properties')->nullable();
+            $table->string('event')->nullable();
+            $table->uuid('batch_uuid')->nullable();
+            $table->timestamps();
+        });
+        Schema::create('brands', function (Blueprint $table): void {
+            $table->id();
+            $table->uuid('uuid')->nullable();
+            $table->string('name')->nullable();
+            $table->string('url')->nullable();
+            $table->timestamps();
+            $table->softDeletes();
+        });
+        Schema::create('leads', function (Blueprint $table): void {
+            $table->id();
+            $table->uuid('uuid')->nullable();
+            $table->string('name')->nullable();
+            $table->string('email')->nullable();
+            $table->string('phone')->nullable();
+            $table->text('address')->nullable();
+            $table->timestamps();
+            $table->softDeletes();
+        });
+        Schema::create('orders', function (Blueprint $table): void {
+            $table->id();
+            $table->uuid('uuid')->nullable();
+            $table->string('order_number')->nullable();
+            $table->unsignedBigInteger('lead_id')->nullable();
+            $table->unsignedBigInteger('brand_id')->nullable();
+            $table->decimal('amount', 12, 2)->default(0);
+            $table->decimal('state_fee', 12, 2)->default(0);
+            $table->string('status')->nullable();
+            $table->timestamps();
+            $table->softDeletes();
+        });
+        Schema::create('order_services', function (Blueprint $table): void {
+            $table->id();
+            $table->unsignedBigInteger('order_id')->nullable();
+            $table->softDeletes();
+        });
+        Schema::create('payment_accounts', function (Blueprint $table): void {
+            $table->id();
+            $table->uuid('uuid')->nullable();
+            $table->string('name')->nullable();
+            $table->text('data')->nullable();
+            $table->timestamps();
+            $table->softDeletes();
+        });
+        Schema::create('currencies', function (Blueprint $table): void {
+            $table->id();
+            $table->uuid('uuid')->nullable();
+            $table->string('name')->nullable();
+            $table->string('symbol')->nullable();
+            $table->timestamps();
+            $table->softDeletes();
+        });
+        Schema::create('invoices', function (Blueprint $table): void {
+            $table->id();
+            $table->uuid('uuid')->nullable();
+            $table->unsignedBigInteger('order_id')->nullable();
+            $table->unsignedBigInteger('brand_id')->nullable();
+            $table->unsignedBigInteger('account_id')->nullable();
+            $table->unsignedBigInteger('currency_id')->nullable();
+            $table->decimal('amount', 12, 2)->default(0);
+            $table->decimal('usd_amount', 12, 2)->default(0);
+            $table->text('note')->nullable();
+            $table->string('status')->nullable();
+            $table->timestamps();
+            $table->softDeletes();
+        });
+        Schema::create('payments', function (Blueprint $table): void {
+            $table->id();
+            $table->uuid('uuid')->nullable();
+            $table->unsignedBigInteger('invoice_id')->nullable();
+            $table->string('status')->nullable();
+            $table->timestamps();
+            $table->softDeletes();
+        });
+        Schema::create('payment_allocations', function (Blueprint $table): void {
+            $table->id();
+            $table->uuid('uuid')->nullable();
+            $table->unsignedBigInteger('payment_id');
+            $table->unsignedBigInteger('invoice_id');
+            $table->decimal('amount_applied', 12, 2)->default(0);
+            $table->timestamps();
+            $table->softDeletes();
+        });
     }
 }

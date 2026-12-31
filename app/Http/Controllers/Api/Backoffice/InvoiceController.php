@@ -13,7 +13,7 @@ use App\Repositories\Contracts\InvoiceRepositoryContract;
 use App\Repositories\Contracts\OrderRepositoryContract;
 use Exception;
 use Illuminate\Support\Facades\DB;
-use Barryvdh\DomPDF\Facade\Pdf;
+use App\Services\InvoicePdfService;
 
 class InvoiceController extends Controller
 {
@@ -143,41 +143,8 @@ class InvoiceController extends Controller
         }
     }
 
-    public function generatePDF(Invoice $invoice)
+    public function generatePDF(Invoice $invoice, InvoicePdfService $pdfService)
     {
-        $invoice->loadMissing([
-            'brand',
-            'account',
-            'currency',
-            'order.lead',
-            'order.orderServices.service',
-        ]);
-
-        $lead = $invoice?->order?->lead;
-
-        $data = array(
-            'invoice' => $invoice,
-            'order' => $invoice?->order ?? '',
-            'name' => $lead?->name,
-            'email' => $lead?->email,
-            'phonenumber' => $lead?->phone,
-            'address' => $lead?->address,
-            'id' => $invoice?->order?->order_number,
-            'amount' => $invoice->amount,
-            'brand' => $invoice?->brand,
-            'currency' => $invoice?->currency?->symbol,
-            'payment_account' => $invoice?->account,
-        );
-
-        $paidAmount = (float) $invoice->allocations()
-            ->whereHas('payment', fn ($query) => $query->where('status', \App\Enum\PaymentStatusEnum::PAID->value))
-            ->sum('amount_applied');
-
-        $pdf = Pdf::loadView('invoices.pdf-invoice', [
-                'data' => $data,
-                'paidAmount' => $paidAmount,
-        ])->setPaper('a4', 'portrait');
-
-        return $pdf->download("invoice-{$invoice->id}.pdf");
+        return $pdfService->make($invoice)->download("invoice-{$invoice->id}.pdf");
     }
 }
