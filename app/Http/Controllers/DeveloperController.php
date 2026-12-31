@@ -376,17 +376,17 @@ class DeveloperController extends Controller
 
     public function emailDemo(){
         //Customer welcome email template
-        // $model = User::first();
-        // $company = Company::where('name', config('app.company'))->first();
-        // $model['email'] = 'test-yya4993w5@srv1.mail-tester.com';
+        $model = User::first();
+        $company = Company::where('name', config('app.company'))->first();
+        $model['email'] = 'test-yya4993w5@srv1.mail-tester.com';
 
         // // Mail::to($model->email)
         // //     ->queue(new CustomerWelcomeEmail($model, $company));
         // //     Log::info("Customer welcome email sent to {$model->email}");
 
-        // $user = $model;
+        $user = $model;
 
-        // return view('emails.user.customer-welcome', compact('user'));
+        return view('emails.user.customer-welcome', compact('user'));
         //Customer welcome email template
 
         // Customer credentials email template
