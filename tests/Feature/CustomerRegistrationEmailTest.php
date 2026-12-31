@@ -130,8 +130,8 @@ class CustomerRegistrationEmailTest extends TestCase
         $this->assertSame(2, DB::table('jobs')->count());
         $this->assertSame([], $sent);
 
-        $this->assertSame(0, Artisan::call('queue:work', ['--once' => true, '--tries' => 1]));
-        $this->assertSame(0, Artisan::call('queue:work', ['--once' => true, '--tries' => 1]));
+        $this->assertSame(0, Artisan::call('queue:work', ['--once' => true, '--tries' => 1, '--queue' => 'emails,notifications,default']));
+        $this->assertSame(0, Artisan::call('queue:work', ['--once' => true, '--tries' => 1, '--queue' => 'emails,notifications,default']));
 
         $this->assertSame(0, DB::table('jobs')->count());
         $this->assertSame(0, DB::table('failed_jobs')->count());

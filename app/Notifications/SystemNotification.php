@@ -13,6 +13,12 @@ class SystemNotification extends Notification implements ShouldQueue
 {
     use Queueable;
 
+    public int $tries = 4;
+
+    public int $timeout = 45;
+
+    public array $backoff = [10, 30, 60];
+
     public $title;
     public $message;
     public $url;
@@ -26,6 +32,8 @@ class SystemNotification extends Notification implements ShouldQueue
         $this->url = $url;
         $this->type = $type;
         $this->extra = $extra;
+        $this->afterCommit();
+        $this->onQueue('notifications');
     }
 
     public function via($notifiable)

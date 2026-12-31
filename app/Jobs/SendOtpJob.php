@@ -15,6 +15,12 @@ use Illuminate\Foundation\Bus\Dispatchable;
 class SendOtpJob implements ShouldQueue
 {
     use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
+
+    public int $tries = 4;
+
+    public int $timeout = 30;
+
+    public array $backoff = [10, 30, 60];
     protected $otp;
     /**
      * Create a new job instance.
@@ -22,6 +28,8 @@ class SendOtpJob implements ShouldQueue
     public function __construct(OtpToken $otp)
     {
         $this->otp = $otp;
+        $this->afterCommit();
+        $this->onQueue('emails');
     }
 
     /**

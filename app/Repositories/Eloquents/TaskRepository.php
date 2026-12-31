@@ -130,7 +130,8 @@ class TaskRepository extends BaseRepository implements TaskRepositoryContract
                 $title,
                 $message,
                 $link,
-                $type
+                $type,
+                ['_deduplication_key' => 'task:'.$model->getKey().':'.sha1($title.':'.$member->getKey())]
             );
 
             // OneSignal push
@@ -139,7 +140,8 @@ class TaskRepository extends BaseRepository implements TaskRepositoryContract
                     $member->onesignal_player_id,
                     $title,
                     $message,
-                    $link
+                    $link,
+                    'task:'.$model->getKey().':push:'.sha1($title.':'.$member->getKey())
                 );
             }
         }
@@ -149,6 +151,10 @@ class TaskRepository extends BaseRepository implements TaskRepositoryContract
 
     public function updateModel(Model $model, array $payload, bool $isResource = true)
     {
+        $previousResponsibleId = $model->responsible_id;
+        $existingAssigneeIds = $model->assignees()->pluck('users.id')->all();
+        $existingObserverIds = $model->observers()->pluck('users.id')->all();
+
         $model->toFill($payload, ['assignees', 'observers']);
         $model->save();
 
@@ -173,10 +179,8 @@ class TaskRepository extends BaseRepository implements TaskRepositoryContract
             );
 
             // ✅ Notify each member after sync
-            $existingAssignees = $model->assignees()->pluck('users.id')->toArray();
             $newAssignees = collect($payload['assignees'])->pluck('user_id')->toArray();
-
-            $addedUsers = array_diff($newAssignees, $existingAssignees);
+            $addedUsers = array_diff($newAssignees, $existingAssigneeIds);
             // $members = $model->assignees; // Assuming relation: hasMany/belongsToMany
             $members = $model->assignees()->whereIn('users.id', $addedUsers)->get();
             if ($members && $members->count()) {
@@ -203,10 +207,8 @@ class TaskRepository extends BaseRepository implements TaskRepositoryContract
             );
 
             // ✅ Notify each member after sync
-            $existingObservers = $model->observers()->pluck('users.id')->toArray();
             $newObservers = collect($payload['observers'])->pluck('user_id')->toArray();
-
-            $addedUsers = array_diff($newObservers, $existingObservers);
+            $addedUsers = array_diff($newObservers, $existingObserverIds);
             // $members = $model->observers; // Assuming relation: hasMany/belongsToMany
             $members = $model->observers()->whereIn('users.id', $addedUsers)->get();
             
@@ -222,31 +224,27 @@ class TaskRepository extends BaseRepository implements TaskRepositoryContract
             }
         }
 
-        if (!empty($model->responsible_id)) {
+        if (!empty($model->responsible_id) && (int) $model->responsible_id !== (int) $previousResponsibleId) {
             $member = $model->responsible;
             if ($member) {
-                $taskTitle = $model->title??'N/A';
+                $taskTitle = $model->title ?? 'N/A';
                 $title = 'Assigned a task as responsible';
                 $message = "You are responsible for this task '{$taskTitle}'.";
                 $type = 'added_to_task';
-
+                $deduplicationKey = 'task:'.$model->getKey().':responsible:'.$member->getKey();
                 $link = rtrim(env('FULL_APP_URL'), '/') . '/tasks/' . $model->uuid;
 
-                $model->notifyUser(
-                    $member,
-                    $title,
-                    $message,
-                    $link,
-                    $type
-                );
+                $model->notifyUser($member, $title, $message, $link, $type, [
+                    '_deduplication_key' => $deduplicationKey,
+                ]);
 
-                // OneSignal push
                 if ($member->onesignal_player_id) {
                     sendOneSignal(
                         $member->onesignal_player_id,
                         $title,
                         $message,
-                        $link
+                        $link,
+                        $deduplicationKey.':push'
                     );
                 }
             }
@@ -258,26 +256,24 @@ class TaskRepository extends BaseRepository implements TaskRepositoryContract
     private function notifyTaskUser($model, $member, $title, $message)
     {
         $type = 'added_to_task';
-
+        $deduplicationKey = 'task:'.$model->getKey().':'.sha1($title.':'.$member->getKey());
         $link = rtrim(env('FULL_APP_URL'), '/') . '/tasks/' . $model->uuid;
 
-        $model->notifyUser(
-            $member,
-            $title,
-            $message,
-            $link,
-            $type
-        );
+        $model->notifyUser($member, $title, $message, $link, $type, [
+            '_deduplication_key' => $deduplicationKey,
+        ]);
 
         if ($member->onesignal_player_id) {
             sendOneSignal(
                 $member->onesignal_player_id,
                 $title,
                 $message,
-                $link
+                $link,
+                $deduplicationKey.':push'
             );
         }
     }
+
     protected function applyCustomFilters($query): Builder
     {
 

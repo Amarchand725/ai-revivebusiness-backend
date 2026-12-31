@@ -261,10 +261,18 @@ class NmiController extends PaymentGatewayController
             if ($task->wasRecentlyCreated && $task->responsible) {
                 $link = rtrim(config('app.frontend_url', env('FULL_APP_URL')), '/') . '/tasks/' . $task->uuid;
                 $message = "You are responsible for this task '{$task->title}'.";
-                $task->notifyUser($task->responsible, 'Assigned a task as responsible', $message, $link, 'added_to_task');
+                $task->notifyUser($task->responsible, 'Assigned a task as responsible', $message, $link, 'added_to_task', [
+                    '_deduplication_key' => 'task:'.$task->getKey().':responsible:'.$task->responsible->getKey(),
+                ]);
 
                 if ($task->responsible->onesignal_player_id) {
-                    sendOneSignal($task->responsible->onesignal_player_id, 'Assigned a task as responsible', $message, $link);
+                    sendOneSignal(
+                        $task->responsible->onesignal_player_id,
+                        'Assigned a task as responsible',
+                        $message,
+                        $link,
+                        'task:'.$task->getKey().':responsible-push:'.$task->responsible->getKey()
+                    );
                 }
             }
 

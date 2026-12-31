@@ -165,6 +165,9 @@ return [
             'password' => env('REDIS_PASSWORD'),
             'port' => env('REDIS_PORT', '6379'),
             'database' => env('REDIS_DB', '0'),
+            'timeout' => (float) env('REDIS_TIMEOUT', 2.5),
+            'read_timeout' => (float) env('REDIS_READ_TIMEOUT', 5.0),
+            'persistent' => env('REDIS_PERSISTENT', false),
         ],
 
         'cache' => [
@@ -174,6 +177,9 @@ return [
             'password' => env('REDIS_PASSWORD'),
             'port' => env('REDIS_PORT', '6379'),
             'database' => env('REDIS_CACHE_DB', '1'),
+            'timeout' => (float) env('REDIS_TIMEOUT', 2.5),
+            'read_timeout' => (float) env('REDIS_READ_TIMEOUT', 5.0),
+            'persistent' => env('REDIS_PERSISTENT', false),
         ],
 
     ],

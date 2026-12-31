@@ -13,6 +13,12 @@ use Illuminate\Support\Facades\Mail;
 class PasswordResetJob implements ShouldQueue
 {
     use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
+
+    public int $tries = 4;
+
+    public int $timeout = 30;
+
+    public array $backoff = [10, 30, 60];
     protected $model;
     /**
      * Create a new job instance.
@@ -20,6 +26,8 @@ class PasswordResetJob implements ShouldQueue
     public function __construct($model)
     {
         $this->model = $model;
+        $this->afterCommit();
+        $this->onQueue('emails');
     }
 
     /**

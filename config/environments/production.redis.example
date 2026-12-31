@@ -1,0 +1,27 @@
+# Production Redis settings only. Merge with the deployment environment;
+# do not use this file as the application's complete .env.
+# Inject REDIS_PASSWORD through the host's secret manager when ACL auth is used.
+APP_ENV=production
+APP_DEBUG=false
+
+CACHE_STORE=redis
+CACHE_PREFIX=revivebusiness_production_cache_
+QUEUE_CONNECTION=redis
+SESSION_DRIVER=database
+QUEUE_FAILED_DRIVER=database-uuids
+
+REDIS_CLIENT=phpredis
+REDIS_URL=
+REDIS_HOST=127.0.0.1
+REDIS_PORT=6379
+REDIS_USERNAME=null
+REDIS_PASSWORD=
+REDIS_TIMEOUT=2.5
+REDIS_READ_TIMEOUT=5.0
+REDIS_PERSISTENT=false
+REDIS_DB=0
+REDIS_CACHE_DB=1
+REDIS_PREFIX=revivebusiness_production_database_
+REDIS_QUEUE=default
+REDIS_QUEUE_RETRY_AFTER=90
+REDIS_QUEUE_BLOCK_FOR=5

@@ -10,11 +10,19 @@ class CustomerCredentialEmail extends Mailable
 {
     use Queueable, SerializesModels;
 
+    public int $tries = 4;
+
+    public int $timeout = 45;
+
+    public array $backoff = [10, 30, 60];
+
     public $user;
 
     public function __construct($user)
     {
         $this->user = $user;
+        $this->afterCommit();
+        $this->onQueue('emails');
     }
 
     public function build()

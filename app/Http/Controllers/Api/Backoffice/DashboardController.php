@@ -21,7 +21,10 @@ use Carbon\Carbon;
 
 class DashboardController extends Controller
 {
-    public function __construct(protected DashboardAccessService $dashboardAccess) {}
+    public function __construct(
+        protected DashboardAccessService $dashboardAccess,
+        protected \App\Services\DashboardCacheService $dashboardCache,
+    ) {}
 
     public function index(DashboardRequest $request)
     {
@@ -30,10 +33,25 @@ class DashboardController extends Controller
 
         $data = match ($access['type']) {
             'company' => $this->adminDashboard($auth, $request),
-            'team-sales' => $this->salesLeadDashboard($auth, $request),
-            'personal-sales' => $this->salesLeadDashboard($auth, $request, teamScope: false),
+            'team-sales' => $this->dashboardCache->remember(
+                $auth,
+                $access,
+                $request,
+                fn () => $this->salesLeadDashboard($auth, $request)
+            ),
+            'personal-sales' => $this->dashboardCache->remember(
+                $auth,
+                $access,
+                $request,
+                fn () => $this->salesLeadDashboard($auth, $request, teamScope: false)
+            ),
             'personal-closer' => $this->closerDashboard($auth, $request),
-            default => $this->dbaDashboard($auth, $access['scope']),
+            default => $this->dashboardCache->remember(
+                $auth,
+                $access,
+                $request,
+                fn () => $this->dbaDashboard($auth, $access['scope'])
+            ),
         };
 
         // The frontend renders this server-authorized type instead of guessing

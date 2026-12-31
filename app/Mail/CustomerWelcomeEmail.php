@@ -14,6 +14,12 @@ class CustomerWelcomeEmail extends Mailable
 {
     use Queueable, SerializesModels;
 
+    public int $tries = 4;
+
+    public int $timeout = 45;
+
+    public array $backoff = [10, 30, 60];
+
     public $user;
     public $company;
 
@@ -24,6 +30,8 @@ class CustomerWelcomeEmail extends Mailable
     {
         $this->user = $user;
         $this->company = $company;
+        $this->afterCommit();
+        $this->onQueue('emails');
     }
 
     /**

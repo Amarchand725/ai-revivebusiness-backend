@@ -13,6 +13,10 @@ class SendUserCredentialsJob implements ShouldQueue
 {
     use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
 
+    public int $tries = 4;
+    public int $timeout = 45;
+    public array $backoff = [10, 30, 60];
+
     public $user;
     public $password;
 
@@ -20,6 +24,8 @@ class SendUserCredentialsJob implements ShouldQueue
     {
         $this->user = $user;
         $this->password = $password;
+        $this->afterCommit();
+        $this->onQueue('emails');
     }
 
     public function handle()

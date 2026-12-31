@@ -52,7 +52,7 @@ abstract class PaymentGatewayController extends Controller
 
         return DB::transaction(function () use ($invoice, $account, $token, $amount, $meta) {
             $invoice = Invoice::whereKey($invoice->getKey())->lockForUpdate()->firstOrFail();
-            if ($invoice->status === InvoiceStatusEnum::PAID->value) {
+            if ($invoice->status === \App\Enum\InvoiceStatusEnum::PAID->value) {
                 throw new Exception('This invoice has already been paid.');
             }
 

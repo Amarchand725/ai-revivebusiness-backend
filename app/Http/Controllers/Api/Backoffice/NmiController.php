@@ -409,7 +409,7 @@ class NmiController extends Controller
             $invoice = Invoice::where('id', $invoice_id)->first();
             $link = rtrim(env('FULL_APP_URL'), '/') . '/invoices/' . $invoice->uuid;
             $invoice->notifyUser(
-                $invoice_id,
+                $invoice->author_id,
                 'Payment Error',
                 "There was an error processing the payment for invoice ID '{$invoice_id}'.",
                 $link,
