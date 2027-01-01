@@ -87,6 +87,17 @@ class PaymentWorkflowTest extends TestCase
         \Illuminate\Support\Facades\Bus::assertDispatched(\App\Jobs\SendInvoicePaidEmailJob::class, 2);
     }
 
+    public function test_payment_stores_submitted_card_type_when_gateway_omits_it(): void
+    {
+        $payment = (new PaymentWorkflowTestController)->savePayment(
+            $this->invoice(),
+            ['transaction_id' => 'transaction-without-card-type', 'status' => 'paid'],
+            ['card_meta' => ['cc_type' => 'visa']],
+        );
+
+        $this->assertSame('visa', $payment->cc_type);
+    }
+
     public function test_already_paid_invoice_is_rejected_before_gateway_processing(): void
     {
         $invoice = $this->invoice();
@@ -241,5 +252,10 @@ class PaymentWorkflowTestController extends PaymentGatewayController
     public function charge(Invoice $invoice): Invoice
     {
         return $this->processCharge($invoice, 'unused-token', 100, []);
+    }
+
+    public function savePayment(Invoice $invoice, array $result, array $meta): Payment
+    {
+        return $this->storePayment($invoice, $result, $meta);
     }
 }

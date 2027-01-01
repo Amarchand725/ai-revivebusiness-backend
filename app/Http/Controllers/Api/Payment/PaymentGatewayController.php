@@ -336,7 +336,7 @@ abstract class PaymentGatewayController extends Controller
             // the lead revenue report sums on it — a customer charge is a credit.
             // 'sale' is not a valid enum value and was silently stored as ''.
             'type' => TransactionTypeEnum::CREDIT->value,
-            'cc_type' => $result['cc_type'] ?? null,
+            'cc_type' => $result['cc_type'] ?? ($meta['card_meta']['cc_type'] ?? null),
             'client_ip' => $meta['client_ip'] ?? request()->ip(),
             'status' => $result['status'] ?? PaymentStatusEnum::PAID->value,
             'response' => $result['response'] ?? null,
