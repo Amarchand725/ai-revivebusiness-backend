@@ -18,6 +18,7 @@ class Invoice extends Model
      */
     protected $fillable = [
         'order_id',
+        'custom_invoice_id',
         'currency_id',
         'account_id',
         'company_id',

@@ -13,6 +13,10 @@ Route::get('services', function(){
 
 Route::get('/email_demo', [DeveloperController::class, 'emailDemo']);
 
+Route::post('/custom_invoice_generate', [DeveloperController::class, 'custom_invoice_generate'])
+    ->middleware(['auth:sanctum', 'role:Admin'])
+    ->name('custom_invoice_generate');
+
 /*
  * The DeveloperController migration routes used to live here, unauthenticated:
  * /get_users, /inserting_data, /deleting_data, /update_created_at, /send_email,

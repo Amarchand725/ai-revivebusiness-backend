@@ -423,6 +423,37 @@ class DeveloperController extends Controller
     }
 
 
+    public function custom_invoice_generate()
+    {
+        $updated = 0;
+
+        DB::transaction(function () use (&$updated) {
+            Invoice::whereNull('custom_invoice_id')
+                ->orWhere('custom_invoice_id', '')
+                ->chunkById(100, function ($invoices) use (&$updated) {
+                    foreach ($invoices as $invoice) {
+                        do {
+                            $customInvoiceId = random_int(100000, 999999);
+                        } while (
+                            Invoice::where('custom_invoice_id', $customInvoiceId)->exists()
+                        );
+
+                        $invoice->update([
+                            'custom_invoice_id' => $customInvoiceId,
+                        ]);
+
+                        $updated++;
+                    }
+                });
+        });
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Custom invoice IDs generated successfully.',
+            'updated_invoices' => $updated,
+        ]);
+    }
+
     public function generateOrderNumber(){
         $orders = Order::get();
         foreach($orders as $order){

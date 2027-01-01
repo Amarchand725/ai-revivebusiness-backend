@@ -17,6 +17,7 @@ class InvoiceResource extends JsonResource
     {
         return [
             "id" => $this->uuid,
+            "custom_invoice_id" => $this->custom_invoice_id,
             "note" => $this->note,
             "amount" => $this->amount,
             "usd_amount" => $this->usd_amount,

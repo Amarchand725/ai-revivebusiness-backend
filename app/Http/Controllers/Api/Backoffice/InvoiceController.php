@@ -54,6 +54,7 @@ class InvoiceController extends Controller
         $payload = $request->validated();
 
         try {
+            $payload['custom_invoice_id'] = $this->generateUniqueCustomInvoiceId();
             $response = DB::transaction(fn () => $this->repo->storeModel($payload));
 
             return successResponse($response, trans('generic.store', ['model' => $this->model]));
@@ -65,9 +66,9 @@ class InvoiceController extends Controller
     public function storeOrderInvoice(InvoiceRequest $request, Order $order)
     {
         try {
-            $response = DB::transaction(
-                fn () => $this->orderRepo->storeOrderInvoiceModel($order, $request->validated())
-            );
+            $payload = $request->validated();
+            $payload['custom_invoice_id'] = $this->generateUniqueCustomInvoiceId();
+            $response = DB::transaction(fn () => $this->orderRepo->storeOrderInvoiceModel($order, $payload));
 
             return successResponse($response, trans('generic.store', ['model' => $this->model]));
         } catch (Exception $e) {
@@ -141,6 +142,15 @@ class InvoiceController extends Controller
         } catch (Exception $e) {
             return errorResponse($e->getMessage(), 500);
         }
+    }
+
+    private function generateUniqueCustomInvoiceId(): int
+    {
+        do {
+            $customInvoiceId = random_int(100000, 999999);
+        } while (Invoice::where('custom_invoice_id', $customInvoiceId)->exists());
+
+        return $customInvoiceId;
     }
 
     public function generatePDF(Invoice $invoice, InvoicePdfService $pdfService)

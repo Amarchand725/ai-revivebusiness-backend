@@ -69,7 +69,7 @@ class PaymentRepository extends BaseRepository implements PaymentRepositoryContr
                         $modelQuery->where('name', 'like', "%{$search}%");
                     })
                     ->orWhereHas('invoice', function ($modelQuery) use ($search) {
-                        $modelQuery->where('uuid', 'like', "%{$search}%");
+                        $modelQuery->where('custom_invoice_id', 'like', "%{$search}%");
                     })
                     ->orWhereHas('invoice.order.lead', function ($modelQuery) use ($search) {
                             $modelQuery->where('name', 'like', "%{$search}%")

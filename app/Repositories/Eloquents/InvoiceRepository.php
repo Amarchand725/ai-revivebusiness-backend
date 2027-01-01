@@ -31,7 +31,8 @@ class InvoiceRepository extends BaseRepository implements InvoiceRepositoryContr
     {
         return function ($query, $search) {
             $query->where(function ($q) use ($search) {
-                $q->where('amount', 'like', "%{$search}%")
+                $q->where('custom_invoice_id', 'like', "%{$search}%")
+                    ->orWhere('amount', 'like', "%{$search}%")
                     ->orWhere('note', 'like', "%{$search}%")
                     ->orWhereHas('order.lead', function ($a) use ($search) {
                         $a->where('name', 'like', "%{$search}%");
